@@ -1,0 +1,60 @@
+:root{color-scheme:light dark;--bg:#f4f5fb;--paper:#fff;--ink:#221e39;--muted:#64657b;--line:#dedfec;--violet:#5740cf;--soft:#efedff;--green:#107459;--mint:#e2f8ef;--red:#af3045}
+@media(prefers-color-scheme:dark){:root{--bg:#11111b;--paper:#1e1e2c;--ink:#f4f3ff;--muted:#b1b1c8;--line:#39394e;--violet:#c4b8ff;--soft:#332e51;--green:#76e5bf;--mint:#183931;--red:#ff99a7}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif}
+main{width:min(100%,630px);padding:16px clamp(14px,4vw,25px) calc(28px + env(safe-area-inset-bottom));margin:auto}
+header,.brand,nav,.row,.eyebrow,.pass{display:flex;align-items:center;gap:10px}
+header,.row{justify-content:space-between}
+header{margin-bottom:14px}
+.brand{font-weight:730;font-size:19px;letter-spacing:-.6px}
+button,input{font:inherit;color:inherit}
+button,a{touch-action:manipulation;cursor:pointer}
+button{border:0;font-weight:630;min-height:44px;background:transparent;border-radius:12px;padding:8px 14px}
+button:active{opacity:.72}
+button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:3px solid #9487ff;outline-offset:2px}
+.icon{display:grid;place-items:center;min-width:44px;font-size:26px;padding:0}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:#292056;color:white;border-radius:20px;padding:23px 20px;min-height:137px}
+.art{position:absolute;height:100%;right:0;bottom:0;z-index:-1;mask-image:linear-gradient(to right,transparent,#000 38%)}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:1.35px;text-transform:uppercase;gap:8px}
+#dot{background:#ffcf87;border-radius:50%;width:8px;height:8px}
+#dot.ok{background:#63f1c0;box-shadow:0 0 0 4px #63f1c022}
+h1,h2,p{margin:0}
+h1{font-size:clamp(20px,5.7vw,27px);letter-spacing:-.8px;margin:10px 0 3px;line-height:1.25}
+#version{color:#ddd9ff;font-size:13px}
+nav{background:var(--line);border-radius:15px;margin:17px 0;padding:4px;gap:4px}
+nav button{flex:1;font-size:15px;color:var(--muted)}
+nav button[aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:0 1px 5px #17133112}
+.card,dialog{background:var(--paper);border:1px solid var(--line);padding:clamp(16px,5vw,24px);border-radius:20px;color:var(--ink);box-shadow:0 4px 14px #20184a04}
+.card{margin-bottom:14px}
+h2{font-size:20px;letter-spacing:-.6px;overflow-wrap:anywhere}
+p,footer{font-size:14px;color:var(--muted);margin:5px 0 14px;overflow-wrap:anywhere}
+p:empty{display:none}
+footer{text-align:center;margin-top:24px;font-size:12px}
+fieldset{padding:0;border:0;margin:0;min-width:0}
+label,.key{font-size:14px;font-weight:600;display:block}
+input:not([type=checkbox]){background:var(--bg);border:1px solid var(--line);padding:13px;width:100%;border-radius:12px;font-size:16px;margin:6px 0 16px}
+.pass{position:relative}
+.pass input{padding-right:72px!important}
+.pass button{position:absolute;right:2px;top:8px}
+.text,a{color:var(--violet);font-size:14px}
+.wide{width:100%;min-height:48px;margin-top:5px}
+.primary{color:white;background:#6146df}
+.secondary{background:var(--soft);color:var(--violet)}
+.badge{display:inline-block;background:var(--mint);color:var(--green);font-size:12px;font-weight:650;padding:4px 10px;border-radius:16px;margin-bottom:10px}
+.off{background:var(--bg);color:var(--muted)}
+.danger,#authError{color:var(--red)}
+#notice{background:var(--soft);color:var(--ink);border-radius:12px;padding:12px}
+#settings .row{margin:14px 0 6px}
+#settings label{font-size:16px}
+#visible{appearance:none;flex:none;width:50px;height:30px;background:var(--muted);border-radius:20px;cursor:pointer;margin:0}
+#visible:checked{background:#6547e8}
+#visible:before{content:'';display:block;width:24px;height:24px;background:white;border-radius:50%;margin:3px}
+#visible:checked:before{transform:translateX(20px)}
+dialog{width:min(94%,510px);max-height:90dvh;overflow:auto}
+dialog::backdrop{background:#0d0b26a6}
+.field{padding:10px 0;border-top:1px solid var(--line)}
+.value{display:block;overflow-wrap:anywhere;user-select:all;font:14px/1.5 ui-monospace,monospace;color:var(--muted)}
+#verify{display:block;padding:12px 0}
+@media(max-width:360px){.hero{padding-left:14px}.art{right:-28px}h1{font-size:19px}}

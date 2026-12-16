@@ -3,21 +3,20 @@
 Two parts in one repo:
 
 - **Add-on `proton_bridge/`** builds a modified CLI from the official [Proton Mail Bridge](https://github.com/ProtonMail/proton-bridge)
-  (v3.27.2, built from source, aarch64 + amd64). A small Go adapter adds five allowlisted management operations. You log in through a terminal panel in the sidebar.
+  (v3.27.2, built from source, aarch64 + amd64). A small Go adapter adds five allowlisted management operations. Sign in through the mobile-friendly **Proton Bridge** panel in the sidebar.
 - **Integration `custom_components/proton_mail/`** connects to Bridge and adds the LLM API
   **Proton Mail**, so Assist and Home Assistant's **MCP server** get `proton_mail_*` tools.
 
 > Unofficial. Bridge needs a paid Proton plan.
 
-## Upgrade to integration 0.2.0 and add-on 0.3.0
+## Upgrade to add-on 0.4.0 and integration 0.2.2
 
-Update the add-on first. Existing entries require **Reconfigure** after updating
-the integration. Copy the SHA-256 fingerprint after the equals sign from the
-trusted add-on log. The IMAP and SMTP values must match. Enter the Bridge
-password again. Connections stop before login if the certificate changes.
-Verify any change in the add-on log before replacing the pin.
+Update the add-on first. Existing 0.3.x installations retain their accounts,
+certificates and pairing. When upgrading from before 0.3.0, open **Reconfigure**
+and copy the fingerprint and credentials from **Integration setup**. Connections
+stop before login if the certificate changes. Verify changes in the add-on log.
 
-For optional Bridge management, type `ha-pair` in the admin terminal and paste
+For optional Bridge management, reveal the pairing code in **Integration setup** and paste
 the full private code into the pairing field. Keep it as secret as a password.
 Blank retains the saved pairing. Remove saved pairing disconnects the integration
 from management but does not revoke other copies of the key. Protect backups
@@ -27,10 +26,10 @@ with encryption. No LAN port mapping is needed.
 
 1. **Add-on:** Settings → Add-ons → Add-on Store → ⋮ → Repositories → add
    `https://github.com/usernamefourzerofour/ha-proton-bridge-mcp`. Install **Proton Mail Bridge**,
-   start it, open the **Proton Bridge** panel, run `login`, then `info`.
+   start it, open the **Proton Bridge** panel, sign in and select **Integration setup**.
 2. **Integration:** add this repo to HACS as an *Integration* (or copy
    `custom_components/proton_mail`), restart, then add **Proton Mail (Bridge)**. Host = the add-on's
-   hostname (Info page), ports 2143/2525, username + Bridge password from `info`, and SHA-256 as described above.
+   hostname (Info page), ports 2143/2525, username + Bridge password from **Integration setup**, and SHA-256 as described above.
 3. **MCP:** in the *Model Context Protocol Server* integration, pick the **Proton Mail** API
    (next to Assist and your other APIs).
 
@@ -96,6 +95,6 @@ ruff check . && ruff format --check . && pytest -q
 ## License
 
 MIT for the integration, see `LICENSE`. The add-on builds Proton Mail Bridge
-from its tagged upstream source. The Go adapter in `proton_bridge/ha_control.go`
-is GPL-3.0-only. The Dockerfile adds it to the upstream CLI package and calls
+from its tagged upstream source. The Go adapter and embedded web panel in `proton_bridge/`
+are GPL-3.0-only. The Dockerfile adds it to the upstream CLI package and calls
 `setupHA` during frontend creation.

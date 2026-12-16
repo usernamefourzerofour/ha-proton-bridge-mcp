@@ -18,7 +18,6 @@ import (
 
 	"github.com/ProtonMail/proton-bridge/v3/internal/bridge"
 	"github.com/ProtonMail/proton-bridge/v3/internal/events"
-	"github.com/abiosoft/ishell"
 )
 
 type haResult map[string]any
@@ -36,9 +35,6 @@ func (f *frontendCLI) setupHA() {
 		log.Error("HA management key unavailable")
 		return
 	}
-	f.AddCmd(&ishell.Cmd{Name: "ha-pair", Help: "show private HA management pairing code", Func: func(c *ishell.Context) {
-		c.Printf("%x.%s\n", sha256.Sum256(pair.Certificate[0]), token)
-	}})
 	var mu sync.Mutex
 	check := haResult{"status": "idle"}
 	var last time.Time
@@ -137,6 +133,7 @@ func (f *frontendCLI) setupHA() {
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	})
+	f.startPanel(handler, token, fmt.Sprintf("%x.%s", sha256.Sum256(pair.Certificate[0]), token))
 	server := &http.Server{Addr: ":9443", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}}
 	go func() {
 		if err := server.ListenAndServeTLS("", ""); err != nil {

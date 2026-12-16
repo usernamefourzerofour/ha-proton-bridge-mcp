@@ -24,7 +24,7 @@ PATHS = {
 
 def request(account, path):
     if path not in PATHS or not re.fullmatch(PAIRING_PATTERN, account.pairing):
-        raise mail.MailError("Pair the Bridge add-on with ha-pair first.")
+        raise mail.MailError("Use Integration setup in the Bridge panel to pair first.")
     pin, token = account.pairing.split(".")
     conn = http.client.HTTPSConnection(account.host, 9443, context=mail._tls(), timeout=23)
     try:

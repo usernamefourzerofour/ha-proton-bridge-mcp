@@ -19,4 +19,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build --platform linux/amd64 -t proton-bridge-ci proton_bridge
-      - run: docker run --rm --entrypoint bash proton-bridge-ci -ec 'command -v ttyd socat openssl tmux && ! ldd /usr/local/bin/bridge | grep "not found"'
+      - run: docker run --rm --entrypoint bash proton-bridge-ci -ec 'command -v socat openssl tmux && ! ldd /usr/local/bin/bridge | grep "not found"'
+      - name: Verify the embedded panel starts without an account
+        run: |
+          set -eu
+          docker run -d --name bridge-panel --tmpfs /data:mode=0700 proton-bridge-ci
+          trap 'docker rm -f bridge-panel >/dev/null' EXIT
+          for i in {1..45}; do
+            if docker exec bridge-panel bash -c '
+              exec 3<>/dev/tcp/127.0.0.1/8098
+              printf "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3
+              grep -q "Sign in to Proton" <&3
+            ' 2>/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs --tail 20 bridge-panel
+          exit 1

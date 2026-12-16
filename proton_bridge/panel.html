@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Proton Bridge</title>
+<link rel="stylesheet" href="panel.css">
+<script defer src="panel.js"></script>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#6851ee"/><path d="M7 25V12l11 8 11-8v13M7 12l11-5 11 5" stroke="white" fill="none" stroke-width="2.3" stroke-linejoin="round"/></svg>Proton Bridge</div>
+<button class="icon" id="refresh" aria-label="Refresh status"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+</header>
+<section class="hero">
+<svg class="art" viewBox="0 0 340 145" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+<defs><linearGradient id="sky" x2="1" y2=".6"><stop stop-color="#292056"/><stop offset="1" stop-color="#6554cf"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h340v145H0z"/>
+<circle cx="286" cy="58" r="30" fill="#fed8bf"/>
+<path fill="#9584ee" d="M170 112Q209 60 251 85T340 48V145H170Z"/>
+<path fill="#5042a5" d="M160 120Q218 87 275 95T340 78V145H160Z"/>
+<path fill="#322866" d="M0 118H340V145H0z"/>
+<path d="M161 112L340 97M176 111Q213 101 235 49Q265 129 319 38L340 59M225 92V107M214 101V108M245 71V105M256 84V104M267 89V103M278 88V102M289 80V101M300 65V100M311 50V99M329 49V98" stroke="#dedaff" fill="none" stroke-width="1.2"/>
+<path d="M235 46V121M319 35V119M161 113L340 98" fill="none" stroke="#edeaff" stroke-width="3"/>
+<path d="M191 128h37m30-5h40m-23 6h45m-59 8h20m-54-4h19" stroke="#9482e0" stroke-linecap="round"/>
+</svg>
+<div class="eyebrow"><span id="dot"></span><span id="service">Connecting</span></div>
+<h1 id="summary">Checking status</h1>
+<div id="version"></div>
+</section>
+<nav aria-label="Panel sections"><button id="accountsTab" aria-pressed="true">Accounts</button><button id="settingsTab" aria-pressed="false">Settings</button></nav>
+<p id="notice" role="status" hidden></p>
+<section id="accounts">
+<div id="list"></div>
+<button class="secondary wide" id="add" hidden>＋ Add account</button>
+<form id="signin" class="card" hidden method="post">
+<h2 id="heading">Sign in to Proton</h2>
+<p id="intro">Use your Proton account to connect this Bridge.</p>
+<fieldset id="credentials">
+<label>Proton email or username<input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label for="password">Password</label>
+<div class="pass"><input id="password" type="password" autocomplete="current-password" required><button type="button" class="text" id="show">Show</button></div>
+</fieldset>
+<label id="codeRow" hidden>Authenticator code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+<label id="mailRow" hidden>Mailbox password<input id="mailbox" type="password" autocomplete="off"></label>
+<a id="verify" hidden target="_blank" rel="noopener noreferrer">Open Proton verification ↗</a>
+<p id="authError" role="alert" hidden></p>
+<button id="submit" class="primary wide">Sign in</button>
+<button id="cancel" class="text wide" type="button" hidden>Cancel</button>
+</form>
+</section>
+<section id="settings" hidden>
+<div class="card">
+<h2>Mail clients</h2>
+<div class="row"><label for="visible">Show All Mail</label><input id="visible" type="checkbox" role="switch"></div>
+<p>This setting applies to every account on this Bridge.</p>
+</div>
+<div class="card"><h2>Maintenance</h2>
+<p>Compare local mailboxes with Proton. No messages are exported or changed.</p>
+<button class="secondary wide" id="check">Check mailboxes</button><p id="result" role="status"></p>
+<button class="secondary wide" id="update">Check for updates</button><p id="release" role="status"></p>
+</div>
+</section>
+<footer>Home Assistant · Administrator access</footer>
+</main>
+<dialog id="details" aria-labelledby="title"><div class="row"><h2 id="title">Integration setup</h2><button class="icon" id="close" aria-label="Close">×</button></div>
+<p id="explain"></p><div id="fields"></div><p id="feedback" role="status"></p><button class="primary wide" id="done">Done</button></dialog>
+</body></html>

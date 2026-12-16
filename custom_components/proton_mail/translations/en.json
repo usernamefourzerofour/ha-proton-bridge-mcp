@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Proton Mail Bridge",
-        "description": "Connect to Proton Mail Bridge running in the add-on. Log in to Bridge in the add-on panel first, run `info` and copy the username and the Bridge password (not your Proton password). The host is the add-on's hostname, shown on its Info page.",
+        "description": "Connect to Proton Mail Bridge running in the add-on. Log in to Bridge in the add-on panel first, open Integration setup and copy the username and the Bridge password (not your Proton password). The host is the add-on's hostname, shown on its Info page.",
         "data": {
           "host": "Host",
           "imap_port": "IMAP port",
@@ -11,15 +11,15 @@
           "username": "Bridge username",
           "password": "Bridge password",
           "from_address": "From address (optional)",
-          "certificate_sha256": "SHA-256 from the add-on log",
-          "management_pairing": "Private code from ha-pair (optional)",
+          "certificate_sha256": "SHA-256 from Integration setup",
+          "management_pairing": "Private pairing code (optional)",
           "clear_pairing": "Remove saved pairing"
         },
         "data_description": {
           "host": "Add-on hostname, e.g. 1a2b3c4d-proton-bridge or local-proton-bridge",
           "from_address": "Sender for drafts and sent mail. Empty = the Bridge username.",
-          "certificate_sha256": "Paste the fingerprint after =. IMAP and SMTP must match.",
-          "management_pairing": "Run ha-pair in the terminal. Leave blank to keep an existing pairing."
+          "certificate_sha256": "Copy the fingerprint from the Bridge panel. IMAP and SMTP must match.",
+          "management_pairing": "Open Integration setup in the Bridge panel and reveal the pairing code. Leave blank to keep an existing pairing."
         }
       },
       "reconfigure": {
@@ -31,13 +31,13 @@
           "username": "Bridge username",
           "password": "Bridge password",
           "from_address": "From address (optional)",
-          "certificate_sha256": "SHA-256 from the add-on log",
-          "management_pairing": "Private code from ha-pair (optional)",
+          "certificate_sha256": "SHA-256 from Integration setup",
+          "management_pairing": "Private pairing code (optional)",
           "clear_pairing": "Remove saved pairing"
         },
         "data_description": {
-          "certificate_sha256": "Paste the fingerprint after =. IMAP and SMTP must match.",
-          "management_pairing": "Run ha-pair in the terminal. Leave blank to keep an existing pairing."
+          "certificate_sha256": "Copy the fingerprint from the Bridge panel. IMAP and SMTP must match.",
+          "management_pairing": "Open Integration setup in the Bridge panel and reveal the pairing code. Leave blank to keep an existing pairing."
         }
       }
     },
@@ -57,7 +57,7 @@
     "step": {
       "init": {
         "title": "Proton Mail for AI agents",
-        "description": "Choose tools for MCP and Assist. Permissions still apply. The five Bridge tools require ha-pair and affect the entire Bridge. Instructions apply to all accounts (up to {max_length} characters). Last edited by {last_changed_by}.",
+        "description": "Choose tools for MCP and Assist. Permissions still apply. The five Bridge tools require pairing and affect the entire Bridge. Instructions apply to all accounts (up to {max_length} characters). Last edited by {last_changed_by}.",
         "data": {
           "allow_send": "Allow sending mail",
           "allow_modify": "Allow marking as read and moving mail",

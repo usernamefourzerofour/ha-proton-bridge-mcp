@@ -3,9 +3,8 @@
 ## Repository layout
 
 - **Add-on** (`proton_bridge/`, slug `proton_bridge`) builds Proton Mail Bridge
-  from source with the local GPL extension in `ha_control.go`. The Dockerfile
-  selects the upstream release with `ARG BRIDGE_VERSION`. Debian trixie lacks a
-  `ttyd` package, so the build verifies the static binary against its SHA-256 hash.
+  from source with the local GPL extension in `ha_control.go` and `ha_panel.go`. The Dockerfile
+  selects the upstream release with `ARG BRIDGE_VERSION`.
 - **Integration** (`custom_components/proton_mail/`, domain `proton_mail`) uses
   one Home Assistant config entry per Bridge account. It provides the **Proton
   Mail** LLM API for Assist and Home Assistant's MCP server. HACS installs it.
@@ -24,12 +23,12 @@
   `_admin_error`. Reject calls without a user ID.
 - Check exposure and permissions both when listing tools and when executing
   them. MCP and Assist share 16 exposure switches. The five management tools
-  require a private `ha-pair` code and affect the entire Bridge instance.
+  require a private pairing code and affect the entire Bridge instance.
 
 ## Architecture
 
-Bridge runs in CLI mode inside tmux. The admin panel connects to `ttyd` through
-Supervisor ingress. Bridge listens on loopback. On Home Assistant's internal
+Bridge runs in CLI mode inside tmux. The embedded panel binds to loopback and is served
+through Supervisor ingress. Never expose sign-in or secrets on the management API. Bridge listens on loopback. On Home Assistant's internal
 network, `socat` forwards IMAP from port 2143 to 1143 and SMTP from 2525 to 1025.
 The keychain uses `pass` and a GPG key without a passphrase under `/data`.
 
@@ -59,7 +58,7 @@ The keychain uses `pass` and a GPG key without a passphrase under `/data`.
 ## Open tasks
 
 1. Build on real Home Assistant installations on aarch64 and amd64. Test
-   `login` and `info`.
+   sign-in and Integration setup.
 2. Verify draft creation with `APPEND`, `MOVE` and searches containing
    multiple non-ASCII search terms against a real Proton account.
 3. Consider Supervisor discovery for the add-on hostname.

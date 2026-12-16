@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs Proton Mail Bridge (CLI in tmux), the web terminal for the HA panel
+# Runs Proton Mail Bridge (CLI in tmux), the web interface for the HA panel
 # (ingress) and relays so the Proton Mail integration can reach IMAP/SMTP.
 set -euo pipefail
 
@@ -47,10 +47,7 @@ trap cleanup EXIT
 trap 'exit 0' TERM INT
 
 start_bridge
-# Only Supervisor can reach the writable terminal. No client headers are trusted.
-ttyd -i 127.0.0.1 -p 8098 -W -t titleFixed="Proton Bridge" \
-  bash -c 'exec tmux attach -t bridge' &
-pids+=($!)
+# The web server binds to loopback. Only Supervisor can reach the ingress relay.
 socat TCP4-LISTEN:8099,fork,reuseaddr,range=172.30.32.2/32 TCP4:127.0.0.1:8098 &
 pids+=($!)
 socat TCP4-LISTEN:2143,fork,reuseaddr TCP4:127.0.0.1:1143 &
@@ -63,7 +60,7 @@ last_pin=""
 while true; do
   for pid in "${pids[@]}"; do
     if ! kill -0 "$pid" 2>/dev/null; then
-      log "Terminal or relay stopped. Exiting for Supervisor restart."
+      log "Relay stopped. Exiting for Supervisor restart."
       exit 1
     fi
   done
@@ -80,7 +77,7 @@ while true; do
     fi
   else
     failures=$((failures+1))
-    # Keep the terminal alive while the user is logging in.
+    # Keep the panel available while the user is logging in.
     if (( failures == 3 )); then log "Bridge unavailable. Check login and mail ports."; fi
   fi
   sleep 15 &
