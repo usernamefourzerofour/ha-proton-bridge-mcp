@@ -3,7 +3,7 @@
 ## Hvad er projektet
 Repo `ha-proton-bridge-mcp` med to dele:
 - **Add-on `proton_bridge/`** (slug `proton_bridge`): officiel Proton Mail Bridge bygget fra kildekode
-  (`BRIDGE_VERSION` i `build.yaml`). Bridge kører i `--cli` i tmux; `ttyd` viser den i HA-panelet
+  (`ARG BRIDGE_VERSION` i `Dockerfile`; `ttyd` hentes som statisk binær med SHA256-tjek, da trixie ikke har pakken). Bridge kører i `--cli` i tmux; `ttyd` viser den i HA-panelet
   (ingress, kun admin). Bridge lytter på 127.0.0.1, så `socat` relæer IMAP 1143→**2143** og SMTP
   1025→**2525** på HA's interne netværk. Nøglering: GPG-nøgle uden passphrase + `pass` i `/data`.
 - **Integration `custom_components/proton_mail/`** (domæne `proton_mail`, HACS): config entry pr.

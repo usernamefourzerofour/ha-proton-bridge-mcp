@@ -1,5 +1,5 @@
 name: Proton Mail Bridge
-version: "0.2.0"
+version: "0.2.1"
 slug: proton_bridge
 description: Official Proton Mail Bridge for Home Assistant. Use it with the Proton Mail integration (tools for Assist and the MCP server).
 url: https://github.com/usernamefourzerofour/ha-proton-bridge-mcp

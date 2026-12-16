@@ -29,6 +29,10 @@ class MailError(Exception):
     """An error the agent or the user should see as text."""
 
 
+class AuthError(MailError):
+    """Bridge refused the username or Bridge password."""
+
+
 @dataclass(frozen=True)
 class MailAccount:
     host: str
@@ -121,11 +125,16 @@ def imap(
         try:
             m.login(account.username, account.password)
         except imaplib.IMAP4.error as err:
-            raise MailError(f"Bridge login failed: {err}") from err
+            raise AuthError(f"Bridge login failed: {err}") from err
         if folder is not None:
             typ, data = m.select(_mailbox(folder), readonly=readonly)
             _check(typ, data, f"Opening folder {folder!r}")
         yield m
+    except MailError:
+        raise
+    except (imaplib.IMAP4.error, OSError, ValueError) as err:
+        # Protocol errors, timeouts, TLS problems and CR/LF in arguments.
+        raise MailError(f"IMAP error: {err}") from err
     finally:
         with suppress(Exception):
             m.logout()
@@ -301,6 +310,21 @@ def build_message(
 ) -> EmailMessage:
     if not to:
         raise MailError("At least one recipient is required.")
+    try:
+        return _build_message(account, to, subject, body, cc, bcc)
+    except (ValueError, TypeError) as err:
+        # E.g. a line break in the subject or an address that can't be parsed.
+        raise MailError(f"Invalid message: {err}") from err
+
+
+def _build_message(
+    account: MailAccount,
+    to: list[str],
+    subject: str,
+    body: str,
+    cc: list[str] | None,
+    bcc: list[str] | None,
+) -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = account.sender
     msg["To"] = ", ".join(to)
@@ -424,7 +448,11 @@ def reply_message(
     cc: list[str] = []
     if reply_all:
         others = getaddresses([str(orig.get("to", "")), str(orig.get("cc", ""))])
-        cc = [a for _, a in others if a and a.lower() != own and a not in to]
+        seen = {a.lower() for a in to} | {own}
+        for _, a in others:
+            if a and a.lower() not in seen:
+                seen.add(a.lower())
+                cc.append(a)
 
     subject = str(orig.get("subject", ""))
     if not re.match(r"^(re|sv|aw):", subject, re.IGNORECASE):
@@ -433,9 +461,10 @@ def reply_message(
     quoted = "\n".join("> " + line for line in body_text(orig).splitlines())
     full = f"{body}\n\nOn {orig.get('date', '')}, {orig.get('from', '')} wrote:\n{quoted}\n"
     msg = build_message(account, to, subject, full, cc or None)
-    if mid := orig.get("message-id"):
+    if mid := str(orig.get("message-id", "")).strip():
+        refs = str(orig.get("references", "") or orig.get("in-reply-to", ""))
         msg["In-Reply-To"] = mid
-        msg["References"] = (str(orig.get("references", "")) + " " + mid).strip()
+        msg["References"] = f"{refs} {mid}".strip()
     return msg
 
 

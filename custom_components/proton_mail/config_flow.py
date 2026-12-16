@@ -63,8 +63,10 @@ class ProtonMailConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         try:
             await self.hass.async_add_executor_job(mail.verify_login, account)
-        except mail.MailError as err:
-            return "invalid_auth" if "login failed" in str(err).lower() else "cannot_connect"
+        except mail.AuthError:
+            return "invalid_auth"
+        except mail.MailError:
+            return "cannot_connect"
         return None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -96,7 +98,14 @@ class ProtonMailConfigFlow(ConfigFlow, domain=DOMAIN):
             if (error := await self._async_check(user_input)) is None:
                 await self.async_set_unique_id(user_input[CONF_USERNAME].strip().casefold())
                 self._abort_if_unique_id_mismatch()
-                return self.async_update_reload_and_abort(entry, data_updates=user_input)
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        **user_input,
+                        CONF_USERNAME: user_input[CONF_USERNAME].strip(),
+                        CONF_HOST: user_input[CONF_HOST].strip(),
+                    },
+                )
             errors["base"] = error
         return self.async_show_form(
             step_id="reconfigure",

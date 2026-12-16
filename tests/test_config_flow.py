@@ -37,11 +37,11 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
 
 async def test_user_flow_errors(hass: HomeAssistant) -> None:
     result = await _start(hass)
-    for message, error in (
-        ("Bridge login failed: no", "invalid_auth"),
-        ("Cannot reach Proton Mail Bridge", "cannot_connect"),
+    for exc, error in (
+        (mail.AuthError("Bridge login failed: no"), "invalid_auth"),
+        (mail.MailError("Cannot reach Proton Mail Bridge"), "cannot_connect"),
     ):
-        with patch.object(mail, "verify_login", side_effect=mail.MailError(message)):
+        with patch.object(mail, "verify_login", side_effect=exc):
             result = await hass.config_entries.flow.async_configure(result["flow_id"], ENTRY_DATA)
         assert result["errors"] == {"base": error}
 

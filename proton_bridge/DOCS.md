@@ -38,4 +38,4 @@ Bridge, kan du give dem en port under add-on'ets **Netværk**. De kan bruges til
 - Proton kan kræve **CAPTCHA** ved login fra en ny server. Det kan Bridge-CLI'en ikke vise.
   Prøv igen senere, eller log ind én gang fra desktop-Bridge eller webmail på samme netværk.
 - Kun **aarch64** og **amd64**.
-- Ny Bridge-version: ret `BRIDGE_VERSION` i `build.yaml`, hæv `version` i `config.yaml`, og genbyg.
+- Ny Bridge-version: ret `ARG BRIDGE_VERSION` i `Dockerfile`, hæv `version` i `config.yaml`, og genbyg.

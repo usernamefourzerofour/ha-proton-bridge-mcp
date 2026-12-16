@@ -149,3 +149,47 @@ def test_build_requires_recipient() -> None:
         "B",
     )
     assert msg["From"] == "alias@example.com"
+
+
+def test_build_rejects_header_injection() -> None:
+    with pytest.raises(mail.MailError):
+        mail.build_message(ACCOUNT, ["a@b.dk"], "Hej\r\nBcc: evil@example.org", "B")
+
+
+def test_imap_errors_become_mail_errors(monkeypatch) -> None:
+    class Broken:
+        error = mail.imaplib.IMAP4.error
+
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def starttls(self, **kwargs):
+            raise TimeoutError("timed out")
+
+        def logout(self):
+            pass
+
+    monkeypatch.setattr(mail.imaplib, "IMAP4", Broken)
+    with pytest.raises(mail.MailError, match="IMAP error"):
+        mail.verify_login(ACCOUNT)
+
+
+def test_login_failure_is_auth_error(monkeypatch) -> None:
+    class Refusing:
+        error = mail.imaplib.IMAP4.error
+
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def starttls(self, **kwargs):
+            pass
+
+        def login(self, *args):
+            raise self.error("AUTHENTICATIONFAILED")
+
+        def logout(self):
+            pass
+
+    monkeypatch.setattr(mail.imaplib, "IMAP4", Refusing)
+    with pytest.raises(mail.AuthError):
+        mail.verify_login(ACCOUNT)
