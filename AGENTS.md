@@ -40,6 +40,9 @@ Repo `ha-proton-bridge-mcp` med to dele:
 
 ## Udvikling
 - `pip install -r requirements_test.txt`, `ruff check .`, `ruff format --check .`, `pytest -q`.
+- Ny Bridge-version: `.github/workflows/bridge-update.yml` kører hver mandag (og manuelt), tjekker
+  Protons seneste release, bygger add-on'et (amd64) og åbner en PR med ny `BRIDGE_VERSION` og
+  add-on-`version`. Intet flettes automatisk.
 - Ny version: hæv `version` i `proton_bridge/config.yaml` (ellers ser HA ingen opdatering) og
   `manifest.json`.
 

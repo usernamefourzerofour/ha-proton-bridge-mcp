@@ -1,0 +1,82 @@
+# Once a week: if Proton has released a newer Mail Bridge, bump BRIDGE_VERSION
+# and the add-on version, check that the add-on still builds, and open a pull
+# request. Nothing is merged automatically.
+name: Bridge update
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: bridge-update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare with Proton's latest release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # releases/latest skips drafts and pre-releases.
+          latest=$(gh api repos/ProtonMail/proton-bridge/releases/latest --jq .tag_name)
+          latest=${latest#v}
+          if ! [[ $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unexpected Bridge release tag: $latest"
+            exit 1
+          fi
+          current=$(sed -n 's/^ARG BRIDGE_VERSION=//p' proton_bridge/Dockerfile)
+          newest=$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)
+          echo "Current $current, latest $latest"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          if [[ $latest != "$current" && $newest == "$latest" ]]; then
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "update=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump Bridge and add-on version
+        if: steps.check.outputs.update == 'true'
+        id: bump
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          sed -i "s/^ARG BRIDGE_VERSION=.*/ARG BRIDGE_VERSION=$LATEST/" proton_bridge/Dockerfile
+          addon=$(sed -n 's/^version: "\(.*\)"$/\1/p' proton_bridge/config.yaml)
+          IFS=. read -r major minor patch <<< "$addon"
+          new="$major.$minor.$((patch + 1))"
+          sed -i "s/^version: \".*\"$/version: \"$new\"/" proton_bridge/config.yaml
+          echo "addon=$new" >> "$GITHUB_OUTPUT"
+          git diff
+
+      - name: Check that the add-on builds (amd64)
+        if: steps.check.outputs.update == 'true'
+        run: docker build --platform linux/amd64 proton_bridge
+
+      - name: Open pull request
+        if: steps.check.outputs.update == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: bridge-update/v${{ steps.check.outputs.latest }}
+          delete-branch: true
+          commit-message: "Proton Mail Bridge ${{ steps.check.outputs.latest }} (add-on ${{ steps.bump.outputs.addon }})"
+          title: "Proton Mail Bridge ${{ steps.check.outputs.latest }}"
+          body: |
+            Proton has released Mail Bridge v${{ steps.check.outputs.latest }}.
+
+            - `BRIDGE_VERSION` in `proton_bridge/Dockerfile` → `${{ steps.check.outputs.latest }}`
+            - Add-on `version` in `proton_bridge/config.yaml` → `${{ steps.bump.outputs.addon }}`
+            - The add-on image built for amd64 in this workflow.
+
+            Release notes: https://github.com/ProtonMail/proton-bridge/releases/tag/v${{ steps.check.outputs.latest }}
+
+            Opened by the weekly *Bridge update* workflow. Merge it, then update the add-on in Home Assistant.
