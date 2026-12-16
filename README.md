@@ -12,3 +12,9 @@ til AI-agenter. Den understøtter aarch64 og amd64.
 
 Du kan også lægge hele mappen i et GitHub-repo (der er en `repository.yaml`) og tilføje det
 som add-on-repository.
+
+## Licens
+
+MIT – se `LICENSE`. Proton Mail Bridge selv er GPL-3.0 og hentes/bygges fra
+[ProtonMail/proton-bridge](https://github.com/ProtonMail/proton-bridge) under docker-build;
+dens kildekode ligger ikke i dette repo.
