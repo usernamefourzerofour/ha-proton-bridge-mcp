@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Proton Mail Bridge",
+        "description": "Forbind til Proton Mail Bridge i add-on'et. Log først ind i Bridge i add-on'ets panel, kør `info`, og kopiér brugernavn og Bridge-adgangskode (ikke din Proton-adgangskode). Værten er add-on'ets hostname, som står på dets Info-side.",
+        "data": {
+          "host": "Vært",
+          "imap_port": "IMAP-port",
+          "smtp_port": "SMTP-port",
+          "username": "Bridge-brugernavn",
+          "password": "Bridge-adgangskode",
+          "from_address": "Afsenderadresse (valgfri)"
+        },
+        "data_description": {
+          "host": "Add-on'ets hostname, fx 1a2b3c4d-proton-bridge eller local-proton-bridge",
+          "from_address": "Afsender på kladder og sendte mails. Tom = Bridge-brugernavnet."
+        }
+      },
+      "reconfigure": {
+        "title": "Proton Mail Bridge",
+        "data": {
+          "host": "Vært",
+          "imap_port": "IMAP-port",
+          "smtp_port": "SMTP-port",
+          "username": "Bridge-brugernavn",
+          "password": "Bridge-adgangskode",
+          "from_address": "Afsenderadresse (valgfri)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan ikke nå Proton Mail Bridge. Kører add-on'et, og er vært og porte rigtige?",
+      "invalid_auth": "Bridge afviste brugernavnet eller Bridge-adgangskoden."
+    },
+    "abort": {
+      "already_configured": "Kontoen er allerede sat op.",
+      "reconfigure_successful": "Opdateret.",
+      "unique_id_mismatch": "Det er en anden konto. Tilføj den som en ny opsætning i stedet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Proton Mail til AI-agenter",
+        "description": "Agenter kan altid læse mails og skrive kladder. Instrukserne deles af alle konti (højst {max_length} tegn). Sidst ændret af: {last_changed_by}.",
+        "data": {
+          "allow_send": "Tillad at sende mails",
+          "allow_modify": "Tillad at markere som læst og flytte mails",
+          "instructions": "Faste instrukser til AI-agenter",
+          "allow_agent_edit": "Lad AI-agenter ændre instrukserne",
+          "restore_previous": "Gendan de forrige instrukser"
+        },
+        "data_description": {
+          "allow_send": "Slået fra: agenter kan kun lave kladder, som du selv sender.",
+          "allow_agent_edit": "Slået fra som standard. Mails kommer fra andre og kan forsøge at styre en agent."
+        }
+      }
+    },
+    "error": {
+      "instructions_invalid": "Instrukserne er for lange, eller der findes ingen tidligere version."
+    }
+  }
+}

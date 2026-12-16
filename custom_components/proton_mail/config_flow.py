@@ -1,0 +1,160 @@
+"""Config and options flow for Proton Mail."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+
+from . import mail
+from .agent_instructions import MAX_INSTRUCTIONS_LENGTH, async_get_instructions
+from .const import (
+    CONF_ALLOW_AGENT_EDIT,
+    CONF_ALLOW_MODIFY,
+    CONF_ALLOW_SEND,
+    CONF_FROM_ADDRESS,
+    CONF_IMAP_PORT,
+    CONF_INSTRUCTIONS,
+    CONF_RESTORE_PREVIOUS,
+    CONF_SMTP_PORT,
+    DEFAULT_IMAP_PORT,
+    DEFAULT_SMTP_PORT,
+    DOMAIN,
+)
+
+_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def _schema(defaults: dict[str, Any]) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
+            vol.Required(
+                CONF_IMAP_PORT, default=defaults.get(CONF_IMAP_PORT, DEFAULT_IMAP_PORT)
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+            vol.Required(
+                CONF_SMTP_PORT, default=defaults.get(CONF_SMTP_PORT, DEFAULT_SMTP_PORT)
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+            vol.Required(CONF_USERNAME, default=defaults.get(CONF_USERNAME, "")): str,
+            vol.Required(CONF_PASSWORD): _PASSWORD,
+            vol.Optional(CONF_FROM_ADDRESS, default=defaults.get(CONF_FROM_ADDRESS, "")): str,
+        }
+    )
+
+
+class ProtonMailConfigFlow(ConfigFlow, domain=DOMAIN):
+    VERSION = 1
+
+    async def _async_check(self, user_input: dict[str, Any]) -> str | None:
+        account = mail.MailAccount(
+            host=user_input[CONF_HOST].strip(),
+            imap_port=user_input[CONF_IMAP_PORT],
+            smtp_port=user_input[CONF_SMTP_PORT],
+            username=user_input[CONF_USERNAME].strip(),
+            password=user_input[CONF_PASSWORD],
+        )
+        try:
+            await self.hass.async_add_executor_job(mail.verify_login, account)
+        except mail.MailError as err:
+            return "invalid_auth" if "login failed" in str(err).lower() else "cannot_connect"
+        return None
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if (error := await self._async_check(user_input)) is None:
+                username = user_input[CONF_USERNAME].strip()
+                await self.async_set_unique_id(username.casefold())
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=username,
+                    data={
+                        **user_input,
+                        CONF_USERNAME: username,
+                        CONF_HOST: user_input[CONF_HOST].strip(),
+                    },
+                )
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="user", data_schema=_schema(user_input or {}), errors=errors
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if (error := await self._async_check(user_input)) is None:
+                await self.async_set_unique_id(user_input[CONF_USERNAME].strip().casefold())
+                self._abort_if_unique_id_mismatch()
+                return self.async_update_reload_and_abort(entry, data_updates=user_input)
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=_schema(user_input or dict(entry.data)),
+            errors=errors,
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return ProtonMailOptionsFlow()
+
+
+class ProtonMailOptionsFlow(OptionsFlow):
+    """Permissions for this account and the shared instructions for AI agents."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        instructions = await async_get_instructions(self.hass)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                if user_input.get(CONF_RESTORE_PREVIOUS):
+                    await instructions.async_restore_previous()
+                else:
+                    await instructions.async_set(user_input.get(CONF_INSTRUCTIONS, ""))
+                if bool(user_input.get(CONF_ALLOW_AGENT_EDIT)) != instructions.allow_agent_edit:
+                    await instructions.async_set_allow_agent_edit(
+                        bool(user_input.get(CONF_ALLOW_AGENT_EDIT))
+                    )
+            except ValueError:
+                errors["base"] = "instructions_invalid"
+            else:
+                return self.async_create_entry(
+                    data={
+                        CONF_ALLOW_SEND: user_input.get(CONF_ALLOW_SEND, False),
+                        CONF_ALLOW_MODIFY: user_input.get(CONF_ALLOW_MODIFY, False),
+                    }
+                )
+
+        options = self.config_entry.options
+        schema: dict[Any, Any] = {
+            vol.Optional(CONF_ALLOW_SEND, default=options.get(CONF_ALLOW_SEND, False)): bool,
+            vol.Optional(CONF_ALLOW_MODIFY, default=options.get(CONF_ALLOW_MODIFY, False)): bool,
+            vol.Optional(
+                CONF_INSTRUCTIONS, description={"suggested_value": instructions.text}
+            ): TextSelector(TextSelectorConfig(multiline=True)),
+            vol.Optional(CONF_ALLOW_AGENT_EDIT, default=instructions.allow_agent_edit): bool,
+        }
+        if instructions.history:
+            schema[vol.Optional(CONF_RESTORE_PREVIOUS, default=False)] = bool
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(schema),
+            errors=errors,
+            description_placeholders={
+                "max_length": str(MAX_INSTRUCTIONS_LENGTH),
+                "last_changed_by": {"agent": "en AI-agent", "user": "dig"}.get(
+                    instructions.updated_by or "", "ingen"
+                ),
+            },
+        )

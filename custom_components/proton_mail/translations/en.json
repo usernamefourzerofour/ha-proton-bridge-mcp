@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Proton Mail Bridge",
+        "description": "Connect to Proton Mail Bridge running in the add-on. Log in to Bridge in the add-on panel first, run `info` and copy the username and the Bridge password (not your Proton password). The host is the add-on's hostname, shown on its Info page.",
+        "data": {
+          "host": "Host",
+          "imap_port": "IMAP port",
+          "smtp_port": "SMTP port",
+          "username": "Bridge username",
+          "password": "Bridge password",
+          "from_address": "From address (optional)"
+        },
+        "data_description": {
+          "host": "Add-on hostname, e.g. 1a2b3c4d-proton-bridge or local-proton-bridge",
+          "from_address": "Sender for drafts and sent mail. Empty = the Bridge username."
+        }
+      },
+      "reconfigure": {
+        "title": "Proton Mail Bridge",
+        "data": {
+          "host": "Host",
+          "imap_port": "IMAP port",
+          "smtp_port": "SMTP port",
+          "username": "Bridge username",
+          "password": "Bridge password",
+          "from_address": "From address (optional)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach Proton Mail Bridge. Is the add-on running, and are host and ports right?",
+      "invalid_auth": "Bridge rejected the username or Bridge password."
+    },
+    "abort": {
+      "already_configured": "This account is already set up.",
+      "reconfigure_successful": "Updated.",
+      "unique_id_mismatch": "That is a different account. Add it as a new entry instead."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Proton Mail for AI agents",
+        "description": "Agents can always read mail and write drafts. The instructions are shared by all accounts (at most {max_length} characters). Last changed by: {last_changed_by}.",
+        "data": {
+          "allow_send": "Allow sending mail",
+          "allow_modify": "Allow marking as read and moving mail",
+          "instructions": "Standing instructions for AI agents",
+          "allow_agent_edit": "Let AI agents change the instructions",
+          "restore_previous": "Restore the previous instructions"
+        },
+        "data_description": {
+          "allow_send": "Off: agents can only create drafts that you send yourself.",
+          "allow_agent_edit": "Off by default. Mails come from other people and could try to steer an agent."
+        }
+      }
+    },
+    "error": {
+      "instructions_invalid": "The instructions are too long, or there is no earlier version."
+    }
+  }
+}

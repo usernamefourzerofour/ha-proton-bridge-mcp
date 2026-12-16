@@ -1,0 +1,15 @@
+{
+  "domain": "proton_mail",
+  "name": "Proton Mail (Bridge)",
+  "codeowners": [
+    "@usernamefourzerofour"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/usernamefourzerofour/ha-proton-bridge-mcp",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/usernamefourzerofour/ha-proton-bridge-mcp/issues",
+  "requirements": [],
+  "single_config_entry": false,
+  "version": "0.1.0"
+}

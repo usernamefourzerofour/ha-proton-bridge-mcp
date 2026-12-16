@@ -1,0 +1,82 @@
+"""Config and options flow. Synthetic data."""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.proton_mail import mail
+from custom_components.proton_mail.agent_instructions import async_get_instructions
+from custom_components.proton_mail.const import DOMAIN
+
+from .conftest import ENTRY_DATA
+
+
+async def _start(hass: HomeAssistant):
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+
+async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
+    result = await _start(hass)
+    assert result["type"] is FlowResultType.FORM
+    with patch.object(mail, "verify_login") as login:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**ENTRY_DATA, "host": " local-proton-bridge "}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "test@example.com"
+    assert result["data"]["host"] == "local-proton-bridge"
+    assert login.call_args.args[0].imap_port == 2143
+
+
+async def test_user_flow_errors(hass: HomeAssistant) -> None:
+    result = await _start(hass)
+    for message, error in (
+        ("Bridge login failed: no", "invalid_auth"),
+        ("Cannot reach Proton Mail Bridge", "cannot_connect"),
+    ):
+        with patch.object(mail, "verify_login", side_effect=mail.MailError(message)):
+            result = await hass.config_entries.flow.async_configure(result["flow_id"], ENTRY_DATA)
+        assert result["errors"] == {"base": error}
+
+
+async def test_duplicate_account_aborts(hass: HomeAssistant) -> None:
+    MockConfigEntry(domain=DOMAIN, unique_id="test@example.com", data=ENTRY_DATA).add_to_hass(hass)
+    result = await _start(hass)
+    with patch.object(mail, "verify_login"):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], ENTRY_DATA)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_options_set_permissions_and_instructions(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="test@example.com", data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"allow_send": True, "instructions": "Underskriv med Erik.", "allow_agent_edit": False},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {"allow_send": True, "allow_modify": False}
+    instructions = await async_get_instructions(hass)
+    assert instructions.text == "Underskriv med Erik."
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"instructions": "Ny tekst"}
+    )
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"restore_previous": True}
+    )
+    assert instructions.text == "Underskriv med Erik."

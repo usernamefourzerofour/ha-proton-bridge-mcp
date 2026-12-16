@@ -18,16 +18,10 @@ FROM debian:trixie-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates pass gnupg libsecret-1-0 libfido2-1 \
-      tmux ttyd socat jq procps python3 python3-venv \
+      ca-certificates pass gnupg libsecret-1-0 libfido2-1 tmux ttyd socat procps \
  && rm -rf /var/lib/apt/lists/*
 
-COPY mcp_server/requirements.txt /opt/mcp_server/requirements.txt
-RUN python3 -m venv /opt/mcp \
- && /opt/mcp/bin/pip install --no-cache-dir -r /opt/mcp_server/requirements.txt
-
 COPY --from=build /src/bridge /src/proton-bridge /usr/local/bin/
-COPY mcp_server/ /opt/mcp_server/
 COPY run.sh /run.sh
 RUN chmod +x /run.sh
 
