@@ -7,6 +7,8 @@ self-signed certificate; the add-on relays it on the internal network.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import imaplib
 import re
 import smtplib
@@ -14,12 +16,15 @@ import ssl
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email import message_from_bytes, policy
 from email.message import EmailMessage
 from email.utils import formatdate, getaddresses, make_msgid, parseaddr
 from html.parser import HTMLParser
 from typing import Any
+
+from imapclient.exceptions import IMAPClientError
+from imapclient.response_parser import parse_fetch_response
 
 MAX_LIST = 100
 TIMEOUT = 30
@@ -39,8 +44,10 @@ class MailAccount:
     imap_port: int
     smtp_port: int
     username: str
-    password: str
+    password: str = field(repr=False)
     from_address: str = ""
+    pin: str = ""
+    pairing: str = field(default="", repr=False)
 
     @property
     def sender(self) -> str:
@@ -51,10 +58,30 @@ class MailAccount:
 # Small helpers
 # --------------------------------------------------------------------------
 def _tls() -> ssl.SSLContext:
+    # Bridge uses a self-signed certificate. All callers pin DER before auth.
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     return ctx
+
+
+class CertificateError(MailError):
+    """No credentials may be sent until the peer has been verified."""
+
+
+def normalize_pin(value: str) -> str:
+    return value.replace(":", "").strip().lower()
+
+
+def _verify_peer(sock, account: MailAccount) -> None:
+    pin = normalize_pin(account.pin)
+    cert = sock.getpeercert(binary_form=True) if sock else None
+    if (
+        not cert
+        or not re.fullmatch("[0-9a-f]{64}", pin)
+        or not hmac.compare_digest(hashlib.sha256(cert).hexdigest(), pin)
+    ):
+        raise CertificateError("Check Bridge certificate SHA-256 and reconfigure Proton Mail.")
 
 
 def utf7_encode(s: str) -> str:
@@ -100,7 +127,7 @@ def _mailbox(folder: str) -> str:
 
 def check_uid(uid: str | int) -> str:
     uid = str(uid).strip()
-    if not uid.isdigit():
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", uid) or int(uid) > 4294967295:
         raise MailError(f"Invalid UID: {uid!r}")
     return uid
 
@@ -116,12 +143,14 @@ def imap(
 ) -> Iterator[imaplib.IMAP4]:
     try:
         m = imaplib.IMAP4(account.host, account.imap_port, timeout=TIMEOUT)
-    except OSError as err:
+    except (OSError, imaplib.IMAP4.error) as err:
         raise MailError(
             f"Cannot reach Proton Mail Bridge at {account.host}:{account.imap_port}: {err}"
         ) from err
     try:
+        # Verify the exact certificate before disclosing the password.
         m.starttls(ssl_context=_tls())
+        _verify_peer(m.sock, account)
         try:
             m.login(account.username, account.password)
         except imaplib.IMAP4.error as err:
@@ -143,6 +172,8 @@ def imap(
 def verify_login(account: MailAccount) -> None:
     """Raise MailError if Bridge can't be reached or the login fails."""
     with imap(account):
+        pass
+    with smtp(account):
         pass
 
 
@@ -215,7 +246,10 @@ def body_text(msg: Any) -> str:
         content = part.get_content()
     except Exception:  # noqa: BLE001
         payload = part.get_payload(decode=True) or b""
-        content = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+        try:
+            content = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+        except (LookupError, ValueError):
+            content = payload.decode("utf-8", errors="replace")
     if part.get_content_type() == "text/html":
         return html_to_text(content)
     return content.strip()
@@ -261,7 +295,9 @@ def _summaries(m: imaplib.IMAP4, uids: list[str]) -> list[dict[str, Any]]:
 
 
 def _search(m: imaplib.IMAP4, criteria: list[tuple[str, str | None]]) -> list[str]:
-    """UID SEARCH. At most one value may contain non-ASCII (sent as a literal)."""
+    """IMAP literals are sent last. Intersect additional UTF-8 filters locally."""
+    extra = []
+
     args: list[str] = []
     literal: tuple[str, str] | None = None
     for key, value in criteria:
@@ -272,7 +308,7 @@ def _search(m: imaplib.IMAP4, criteria: list[tuple[str, str | None]]) -> list[st
         elif literal is None:
             literal = (key, value)
         else:
-            raise MailError("Only one search field may contain non-ASCII characters (æøå).")
+            extra.append((key, value))
     if literal:
         args = ["CHARSET", "UTF-8", *args, literal[0]]
         m.literal = literal[1].encode("utf-8")
@@ -280,7 +316,12 @@ def _search(m: imaplib.IMAP4, criteria: list[tuple[str, str | None]]) -> list[st
         args = ["ALL"]
     typ, data = m.uid("SEARCH", *args)
     _check(typ, data, "SEARCH")
-    return [u.decode() for u in (data[0] or b"").split()]
+    matches = {check_uid(u.decode()) for u in (data[0] or b"").split()}
+    for condition in extra:
+        if not matches:
+            break
+        matches.intersection_update(_search(m, [criteria[0], condition]))
+    return sorted(matches, key=int, reverse=True)
 
 
 def _imap_date(iso: str) -> str:
@@ -290,14 +331,87 @@ def _imap_date(iso: str) -> str:
         raise MailError(f"Dates must be YYYY-MM-DD, got {iso!r}") from err
 
 
-def _fetch_full(m: imaplib.IMAP4, uid: str) -> tuple[str, Any]:
-    typ, data = m.uid("FETCH", uid, "(UID FLAGS BODY.PEEK[])")
+def _params(values):
+    values = values or ()
+    return {k.lower(): v for k, v in zip(values[::2], values[1::2], strict=True)}
+
+
+def _parts(node, path=""):
+    if node.is_multipart:
+        for index, child in enumerate(node[0], 1):
+            yield from _parts(child, f"{path}.{index}" if path else str(index))
+        return
+    kind = (node[0] + b"/" + node[1]).decode("ascii").lower()
+    params = _params(node[2])
+    offset = {"message/rfc822": 11}.get(kind, 9 if kind.startswith("text/") else 8)
+    disp = node[offset] if len(node) > offset else None
+    filename = (_params(disp[1]).get(b"filename") if disp else None) or params.get(b"name")
+    attached = bool(filename or (disp and disp[0].lower() == b"attachment"))
+    yield path or "1", kind, node[6], filename, attached
+
+
+def _section(m, uid, section, limit):
+    typ, data = m.uid("FETCH", uid, f"(UID BODY.PEEK[{section}]<0.{limit}>)")
     _check(typ, data, "FETCH")
-    items = _fetch_items(data)
-    if not items:
-        raise MailError(f"No message with UID {uid} in this folder.")
-    meta, raw = items[0]
-    return meta, message_from_bytes(raw, policy=policy.default)
+    for meta, raw in _fetch_items(data):
+        if re.search(rf"\bUID {uid}\b", meta):
+            return raw
+    raise MailError("Message section unavailable")
+
+
+def _fetch_text(m, uid):
+    typ, data = m.uid("FETCH", uid, "(UID FLAGS BODYSTRUCTURE)")
+    _check(typ, data, "FETCH")
+    try:
+        info = parse_fetch_response(data)[int(uid)]
+        parts = list(_parts(info[b"BODYSTRUCTURE"]))
+    except (
+        KeyError,
+        ValueError,
+        TypeError,
+        IndexError,
+        AttributeError,
+        IMAPClientError,
+        RecursionError,
+    ) as err:
+        raise MailError("Message missing or invalid MIME structure") from err
+    attachments = []
+    bodies = {}
+    for path, kind, size, filename, attached in parts:
+        if kind in ("text/plain", "text/html") and not attached:
+            bodies.setdefault(kind, (path, size))
+        else:
+            attachments.append(
+                {
+                    "filename": filename.decode(errors="replace") if filename else None,
+                    "content_type": kind,
+                    "encoded_size": size,
+                }
+            )
+    headers = _section(
+        m,
+        uid,
+        "HEADER.FIELDS (FROM TO CC DATE SUBJECT REPLY-TO MESSAGE-ID REFERENCES IN-REPLY-TO)",
+        65536,
+    )
+    msg = message_from_bytes(headers, policy=policy.default)
+    text = ""
+    clipped = False
+    if bodies:
+        path, size = bodies.get("text/plain") or bodies["text/html"]
+        mime = _section(m, uid, path + ".MIME", 16384)
+        raw = _section(m, uid, path, 1048576)
+        clipped = size > len(raw)
+        text = body_text(
+            message_from_bytes(mime.rstrip(b"\r\n") + b"\r\n\r\n" + raw, policy=policy.default)
+        )
+    return (
+        msg,
+        text,
+        attachments,
+        b"\\seen" not in [f.lower() for f in info.get(b"FLAGS", ())],
+        clipped,
+    )
 
 
 def build_message(
@@ -348,12 +462,50 @@ def list_folders(account: MailAccount) -> list[dict[str, Any]]:
         return _list(m)
 
 
-def list_messages(
-    account: MailAccount, folder: str, limit: int, unread_only: bool
-) -> list[dict[str, Any]]:
+def _page(m, folder, criteria, limit, cursor):
+    # Bound SEARCH responses even on very large mailboxes. A cursor includes
+    # UIDVALIDITY so a resync cannot silently reuse the previous UID space.
+    validity = (m.response("UIDVALIDITY")[1][0] or b"0").decode()
+    if cursor:
+        epoch, _, upper = cursor.partition(":")
+        if epoch != validity:
+            raise MailError("Mailbox changed. Restart the search.")
+        high = int(check_uid(upper))
+    else:
+        typ, data = m.uid("FETCH", "*", "(UID)")
+        _check(typ, data, "Last UID")
+        high = max(
+            (
+                int(match[1])
+                for item in data
+                if isinstance(item, bytes)
+                if (match := re.search(rb"\bUID (\d+)", item))
+            ),
+            default=0,
+        )
+    found = []
+    for _ in range(12):
+        if not high:
+            break
+        low = max(1, high - 4095)
+        ids = _search(m, [(f"UID {low}:{high}", None), *criteria])
+        found.extend(ids)
+        high = low - 1
+        if len(found) > limit:
+            high = int(found[limit - 1]) - 1
+            break
+        if len(found) == limit:
+            break
+    return {
+        "folder": folder,
+        "messages": _summaries(m, found[:limit]),
+        "next_cursor": f"{validity}:{high}" if high else None,
+    }
+
+
+def list_messages(account, folder, limit, unread_only, cursor=None):
     with imap(account, folder) as m:
-        uids = _search(m, [("UNSEEN", None)] if unread_only else [])
-        return _summaries(m, list(reversed(uids[-limit:])))
+        return _page(m, folder, [("UNSEEN", None)] if unread_only else [], limit, cursor)
 
 
 def search_messages(
@@ -367,7 +519,8 @@ def search_messages(
     before: str | None = None,
     unread_only: bool = False,
     limit: int = 20,
-) -> list[dict[str, Any]]:
+    cursor: str | None = None,
+) -> dict[str, Any]:
     crit: list[tuple[str, str | None]] = []
     if unread_only:
         crit.append(("UNSEEN", None))
@@ -382,23 +535,13 @@ def search_messages(
     if text:
         crit.append(("TEXT", text))
     with imap(account, folder) as m:
-        uids = _search(m, crit)
-        return _summaries(m, list(reversed(uids[-limit:])))
+        return _page(m, folder, crit, limit, cursor)
 
 
 def get_message(account: MailAccount, folder: str, uid: str, max_chars: int) -> dict[str, Any]:
     uid = check_uid(uid)
     with imap(account, folder) as m:
-        meta, msg = _fetch_full(m, uid)
-    body = body_text(msg)
-    attachments = [
-        {
-            "filename": att.get_filename(),
-            "content_type": att.get_content_type(),
-            "size": len(att.get_payload(decode=True) or b""),
-        }
-        for att in msg.iter_attachments()
-    ]
+        msg, body, attachments, unread, clipped = _fetch_text(m, uid)
     return {
         "uid": uid,
         "folder": folder,
@@ -408,9 +551,9 @@ def get_message(account: MailAccount, folder: str, uid: str, max_chars: int) -> 
         "reply_to": str(msg.get("reply-to", "")),
         "subject": str(msg.get("subject", "")),
         "date": str(msg.get("date", "")),
-        "unread": "\\Seen" not in meta,
+        "unread": unread,
         "body": body[:max_chars],
-        "truncated": len(body) > max_chars,
+        "truncated": clipped or len(body) > max_chars,
         "attachments": attachments,
     }
 
@@ -440,7 +583,9 @@ def reply_message(
 ) -> EmailMessage:
     uid = check_uid(uid)
     with imap(account, folder) as m:
-        _, orig = _fetch_full(m, uid)
+        orig, original, _, _, clipped = _fetch_text(m, uid)
+        if clipped:
+            original += "\n[quotation truncated]"
 
     own = parseaddr(account.sender)[1].lower()
     reply_to = orig.get("reply-to") or orig.get("from", "")
@@ -458,7 +603,7 @@ def reply_message(
     if not re.match(r"^(re|sv|aw):", subject, re.IGNORECASE):
         subject = "Re: " + subject
 
-    quoted = "\n".join("> " + line for line in body_text(orig).splitlines())
+    quoted = "\n".join("> " + line for line in original.splitlines())
     full = f"{body}\n\nOn {orig.get('date', '')}, {orig.get('from', '')} wrote:\n{quoted}\n"
     msg = build_message(account, to, subject, full, cc or None)
     if mid := str(orig.get("message-id", "")).strip():
@@ -468,28 +613,106 @@ def reply_message(
     return msg
 
 
-def send(account: MailAccount, msg: EmailMessage) -> dict[str, Any]:
+@contextmanager
+def smtp(account: MailAccount):
     try:
-        with smtplib.SMTP(account.host, account.smtp_port, timeout=60) as s:
-            s.starttls(context=_tls())
-            s.login(account.username, account.password)
-            s.send_message(msg)
+        with smtplib.SMTP(account.host, account.smtp_port, timeout=TIMEOUT) as client:
+            client.starttls(context=_tls())
+            _verify_peer(client.sock, account)
+            client.login(account.username, account.password)
+            yield client
+    except smtplib.SMTPAuthenticationError as err:
+        raise AuthError("SMTP authentication failed") from err
     except (OSError, smtplib.SMTPException) as err:
-        raise MailError(f"Sending failed: {err}") from err
-    return {"status": "sent", "to": msg["To"], "cc": msg["Cc"], "subject": msg["Subject"]}
+        raise MailError("SMTP error. Check Sent before retrying any delivery.") from err
+
+
+def send(account: MailAccount, msg: EmailMessage) -> dict[str, Any]:
+    with smtp(account) as client:
+        try:
+            refused = client.send_message(msg)
+        except smtplib.SMTPRecipientsRefused as err:
+            refused = err.recipients
+    recipients = [
+        addr for _, addr in getaddresses([str(msg[k]) for k in ("To", "Cc", "Bcc") if msg[k]])
+    ]
+    accepted = [a for a in recipients if a not in refused]
+    return {
+        "status": ("partially_sent" if accepted else "rejected") if refused else "sent",
+        "accepted": accepted,
+        "refused": list(refused),
+        "to": msg["To"],
+        "cc": msg["Cc"],
+        "subject": msg["Subject"],
+    }
+
+
+def _flags(m, uid):
+    typ, data = m.uid("FETCH", uid, "(UID FLAGS)")
+    _check(typ, data, "Checking message")
+    for item in data:
+        if isinstance(item, bytes) and re.search(rb"\bUID " + uid.encode() + rb"\b", item):
+            match = re.search(rb"FLAGS \(([^)]*)\)", item, re.I)
+            if match:
+                return match[1].lower().split()
+            raise MailError("Missing flags in server response")
+    return None
+
+
+def _require_message(m, uid):
+    if _flags(m, uid) is None:
+        raise MailError("Message no longer exists in this folder")
 
 
 def mark_read(account: MailAccount, folder: str, uid: str, read: bool) -> dict[str, Any]:
     uid = check_uid(uid)
     with imap(account, folder, readonly=False) as m:
+        _require_message(m, uid)
         typ, data = m.uid("STORE", uid, "+FLAGS" if read else "-FLAGS", "(\\Seen)")
         _check(typ, data, "STORE")
+        flags = _flags(m, uid)
+        if flags is None or (b"\\seen" in flags) != read:
+            raise MailError("Read status could not be verified")
     return {"status": "ok", "uid": uid, "read": read}
 
 
 def move_message(account: MailAccount, folder: str, uid: str, target: str) -> dict[str, Any]:
     uid = check_uid(uid)
     with imap(account, folder, readonly=False) as m:
+        _require_message(m, uid)
         typ, data = m.uid("MOVE", uid, _mailbox(target))
         _check(typ, data, "MOVE")
+        if _flags(m, uid) is not None:
+            raise MailError("Move could not be verified")
     return {"status": "moved", "uid": uid, "from": folder, "to": target}
+
+
+def health(account):
+    result = {"imap_available": False, "smtp_available": False, "version": None}
+    try:
+        with imap(account) as m:
+            result["imap_available"] = True
+            if "ID" in m.capabilities:
+                with suppress(imaplib.IMAP4.error, ValueError, TypeError, IndexError):
+                    typ, data = m._simple_command("ID", "NIL")
+                    typ, data = m._untagged_response(typ, data, "ID")
+                    if typ == "OK" and data and isinstance(data[0], bytes):
+                        match = re.search(rb'"version"\s+"([a-z0-9.+_-]{1,60})"', data[0], re.I)
+                        if match:
+                            result["version"] = match[1].decode()
+    except MailError as err:
+        result["last_error"] = "IMAP " + type(err).__name__
+    try:
+        with smtp(account):
+            result["smtp_available"] = True
+    except MailError as err:
+        result["last_error"] = "SMTP " + type(err).__name__
+    if account.pairing:
+        from . import control
+
+        try:
+            result["version"] = control.request(account, "version")["version"]
+        except (MailError, KeyError):
+            result["last_error"] = "Management unavailable"
+    result["connected"] = result["imap_available"] and result["smtp_available"]
+    return result

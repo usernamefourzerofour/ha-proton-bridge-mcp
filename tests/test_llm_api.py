@@ -100,9 +100,13 @@ async def test_non_admin_is_refused(hass: HomeAssistant, hass_read_only_user):
 async def test_list_messages_calls_bridge(hass: HomeAssistant, hass_admin_user):
     await _setup(hass)
     api = await _api(hass, hass_admin_user.id)
-    with patch.object(mail, "list_messages", return_value=[{"uid": "9"}]) as listed:
+    with patch.object(
+        mail,
+        "list_messages",
+        return_value={"folder": "INBOX", "messages": [{"uid": "9"}], "next_cursor": None},
+    ) as listed:
         data = await _call(api, "proton_mail_list_messages", unread_only=True)
-    account, folder, limit, unread = listed.call_args.args
+    account, folder, limit, unread, cursor = listed.call_args.args
     assert (account.host, account.imap_port, folder, limit, unread) == (
         "local-proton-bridge",
         2143,
@@ -110,7 +114,8 @@ async def test_list_messages_calls_bridge(hass: HomeAssistant, hass_admin_user):
         20,
         True,
     )
-    assert data == {"folder": "INBOX", "messages": [{"uid": "9"}]}
+    assert data == {"folder": "INBOX", "messages": [{"uid": "9"}], "next_cursor": None}
+    assert cursor is None
 
 
 async def test_bridge_errors_become_text(hass: HomeAssistant, hass_admin_user):
@@ -151,3 +156,121 @@ async def test_agent_may_change_instructions_only_when_allowed(
     data = await _call(api, "proton_mail_set_instructions", text="Version 2")
     assert data["previous"] == "Version 1"
     assert instructions.updated_by == "agent"
+
+
+async def test_context_required(hass):
+    await _setup(hass)
+    api = await _api(hass, None)
+    with patch.object(mail, "list_folders") as fetch:
+        for name in ("proton_mail_get_instructions", "proton_mail_list_folders"):
+            assert "error" in await _call(api, name)
+        fetch.assert_not_called()
+
+
+async def test_disabled_on_cached_api(hass, hass_admin_user):
+    entry = await _setup(hass)
+    api = await _api(hass, hass_admin_user.id)
+    hass.config_entries.async_update_entry(
+        entry, options={"expose_list_folders": False, "expose_get_instructions": False}
+    )
+    current = await _api(hass, hass_admin_user.id)
+    for name in ("proton_mail_list_folders", "proton_mail_get_instructions"):
+        assert name not in {t.name for t in current.tools}
+        assert "error" in await _call(api, name)
+
+
+async def test_unloaded(hass, hass_admin_user):
+    entry = await _setup(hass)
+    api = await _api(hass, hass_admin_user.id)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "error" in await _call(api, "proton_mail_get_instructions")
+    assert DOMAIN not in {a.id for a in llm.async_get_apis(hass)}
+
+
+async def test_attribution(hass, hass_admin_user):
+    await _setup(hass)
+    inst = await async_get_instructions(hass)
+    await inst.async_set_allow_agent_edit(True)
+    api = await _api(hass, hass_admin_user.id)
+    await _call(api, "proton_mail_set_instructions", text="demo")
+    data = await _call(api, "proton_mail_get_instructions")
+    assert data["written_by_user"] is False
+    assert data["agent_source"] == "mcp_server"
+
+
+async def test_account_permissions(hass, hass_admin_user):
+    await _setup(hass, allow_send=True)
+    other = MockConfigEntry(
+        domain=DOMAIN, title="other", unique_id="other", data={**ENTRY_DATA, "username": "other"}
+    )
+    other.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(other.entry_id)
+    api = await _api(hass, hass_admin_user.id)
+    info = await _call(api, "proton_mail_get_instructions")
+    assert [a["allow_send"] for a in info["account_permissions"]] == [True, False]
+    with patch.object(mail, "send") as send:
+        for args in ({}, {"account": "other"}):
+            result = await _call(
+                api, "proton_mail_send_email", to=["x@example.org"], body="x", subject="y", **args
+            )
+            assert "error" in result
+        send.assert_not_called()
+
+
+async def test_control_exposure(hass, hass_admin_user):
+    from custom_components.proton_mail import control
+    from custom_components.proton_mail.const import BRIDGE_TOOLS
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="test",
+        unique_id="test",
+        data={**ENTRY_DATA, "management_pairing": "a" * 64 + "." + "b" * 64},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    api = await _api(hass, hass_admin_user.id)
+    names = {"proton_mail_" + name for name in BRIDGE_TOOLS}
+    assert not names.intersection(t.name for t in api.tools)
+    hass.config_entries.async_update_entry(
+        entry, options={"expose_" + name: True for name in BRIDGE_TOOLS}
+    )
+    api = await _api(hass, hass_admin_user.id)
+    assert names.issubset({t.name for t in api.tools})
+    with patch.object(control, "request", return_value={"ok": True}) as call:
+        for name, path in zip(
+            BRIDGE_TOOLS,
+            ["accounts", "all-mail", "check/status", "version", "updates"],
+            strict=True,
+        ):
+            await _call(api, "proton_mail_" + name)
+            assert call.call_args.args[1] == path
+        await _call(api, "proton_mail_all_mail_visibility", visible=False)
+        assert call.call_args.args[1] == "all-mail/hide"
+        await _call(api, "proton_mail_mailbox_state", start=True, check_flags=True)
+        assert call.call_args.args[1] == "check/flags"
+
+
+async def test_diagnostics(hass):
+    from custom_components.proton_mail.monitor import monitor_for
+
+    entry = await _setup(hass)
+    mon = monitor_for(hass, entry)
+    with patch.object(
+        mail,
+        "health",
+        return_value={
+            "connected": True,
+            "version": "3.27.2",
+            "imap_available": True,
+            "smtp_available": True,
+        },
+    ):
+        await mon.refresh(None)
+    mon.record("AuthError")
+    mon.record(None)
+    assert len(mon.listeners) == 6
+    assert mon.values["connected"] and mon.values["last_error"] == "AuthError"
+    assert mon.values["last_success"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert mon.closed and not mon.listeners

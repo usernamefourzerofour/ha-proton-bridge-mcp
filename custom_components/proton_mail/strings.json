@@ -10,11 +10,16 @@
           "smtp_port": "SMTP port",
           "username": "Bridge username",
           "password": "Bridge password",
-          "from_address": "From address (optional)"
+          "from_address": "From address (optional)",
+          "certificate_sha256": "SHA-256 from the add-on log",
+          "management_pairing": "Private code from ha-pair (optional)",
+          "clear_pairing": "Remove saved pairing"
         },
         "data_description": {
           "host": "Add-on hostname, e.g. 1a2b3c4d-proton-bridge or local-proton-bridge",
-          "from_address": "Sender for drafts and sent mail. Empty = the Bridge username."
+          "from_address": "Sender for drafts and sent mail. Empty = the Bridge username.",
+          "certificate_sha256": "Paste the fingerprint after =. IMAP and SMTP must match.",
+          "management_pairing": "Run ha-pair in the terminal. Leave blank to keep an existing pairing."
         }
       },
       "reconfigure": {
@@ -25,13 +30,22 @@
           "smtp_port": "SMTP port",
           "username": "Bridge username",
           "password": "Bridge password",
-          "from_address": "From address (optional)"
+          "from_address": "From address (optional)",
+          "certificate_sha256": "SHA-256 from the add-on log",
+          "management_pairing": "Private code from ha-pair (optional)",
+          "clear_pairing": "Remove saved pairing"
+        },
+        "data_description": {
+          "certificate_sha256": "Paste the fingerprint after =. IMAP and SMTP must match.",
+          "management_pairing": "Run ha-pair in the terminal. Leave blank to keep an existing pairing."
         }
       }
     },
     "error": {
       "cannot_connect": "Cannot reach Proton Mail Bridge. Is the add-on running, and are host and ports right?",
-      "invalid_auth": "Bridge rejected the username or Bridge password."
+      "invalid_auth": "Bridge rejected the username or Bridge password.",
+      "certificate_mismatch": "Bridge certificate fingerprint mismatch.",
+      "invalid_pairing": "Could not pair with Bridge."
     },
     "abort": {
       "already_configured": "This account is already set up.",
@@ -43,13 +57,29 @@
     "step": {
       "init": {
         "title": "Proton Mail for AI agents",
-        "description": "Agents can always read mail and write drafts. The instructions are shared by all accounts (at most {max_length} characters). Last changed by: {last_changed_by}.",
+        "description": "Choose tools for MCP and Assist. Permissions still apply. The five Bridge tools require ha-pair and affect the entire Bridge. Instructions apply to all accounts (up to {max_length} characters). Last edited by {last_changed_by}.",
         "data": {
           "allow_send": "Allow sending mail",
           "allow_modify": "Allow marking as read and moving mail",
           "instructions": "Standing instructions for AI agents",
           "allow_agent_edit": "Let AI agents change the instructions",
-          "restore_previous": "Restore the previous instructions"
+          "restore_previous": "Restore the previous instructions",
+          "expose_get_instructions": "Expose tool · Read instructions",
+          "expose_set_instructions": "Expose tool · Edit instructions",
+          "expose_list_folders": "Expose tool · List folders",
+          "expose_list_messages": "Expose tool · List messages",
+          "expose_search_messages": "Expose tool · Search messages",
+          "expose_get_message": "Expose tool · Read message",
+          "expose_create_draft": "Expose tool · Create draft",
+          "expose_create_reply_draft": "Expose tool · Create reply draft",
+          "expose_send_email": "Expose tool · Send mail",
+          "expose_mark_read": "Expose tool · Mark read or unread",
+          "expose_move_message": "Expose tool · Move message",
+          "expose_bridge_accounts": "Expose tool · List all Bridge accounts",
+          "expose_all_mail_visibility": "Expose tool · Show or hide All Mail",
+          "expose_mailbox_state": "Expose tool · Check mailbox state",
+          "expose_bridge_version": "Expose tool · Get Bridge version",
+          "expose_check_updates": "Expose tool · Check for updates"
         },
         "data_description": {
           "allow_send": "Off: agents can only create drafts that you send yourself.",
@@ -59,6 +89,30 @@
     },
     "error": {
       "instructions_invalid": "The instructions are too long, or there is no earlier version."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "version": {
+        "name": "Bridge version"
+      },
+      "last_success": {
+        "name": "Last successful operation"
+      },
+      "last_error": {
+        "name": "Last error"
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      },
+      "imap_available": {
+        "name": "IMAP available"
+      },
+      "smtp_available": {
+        "name": "SMTP available"
+      }
     }
   }
 }

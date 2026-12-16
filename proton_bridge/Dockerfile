@@ -8,8 +8,12 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
+COPY ha_control.go /tmp/ha_control.go
 RUN git clone --depth 1 --branch "v${BRIDGE_VERSION}" \
       https://github.com/ProtonMail/proton-bridge.git . \
+ && cp /tmp/ha_control.go internal/frontend/cli/ha_control.go \
+ && grep -q 'return fe$' internal/frontend/cli/frontend.go \
+ && sed -i '/return fe$/i\    fe.setupHA()' internal/frontend/cli/frontend.go \
  && make build-nogui \
  && ls -l bridge proton-bridge
 
@@ -35,12 +39,14 @@ FROM debian:trixie-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates pass gnupg libsecret-1-0 libfido2-1 tmux socat procps \
+      ca-certificates openssl pass gnupg libsecret-1-0 libfido2-1 tmux socat procps \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /src/bridge /src/proton-bridge /usr/local/bin/
 COPY --from=ttyd /ttyd /usr/local/bin/ttyd
 COPY run.sh /run.sh
+COPY health.sh /health.sh
+HEALTHCHECK --start-period=120s --interval=30s --timeout=20s --retries=3 CMD ["bash", "/health.sh"]
 RUN chmod +x /run.sh
 
 CMD ["/run.sh"]

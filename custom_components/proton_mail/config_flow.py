@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -14,19 +15,23 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from . import mail
+from . import control, mail
 from .agent_instructions import MAX_INSTRUCTIONS_LENGTH, async_get_instructions
 from .const import (
+    ALL_TOOLS,
     CONF_ALLOW_AGENT_EDIT,
     CONF_ALLOW_MODIFY,
     CONF_ALLOW_SEND,
     CONF_FROM_ADDRESS,
     CONF_IMAP_PORT,
     CONF_INSTRUCTIONS,
+    CONF_PAIRING,
+    CONF_PIN,
     CONF_RESTORE_PREVIOUS,
     CONF_SMTP_PORT,
     DEFAULT_IMAP_PORT,
     DEFAULT_SMTP_PORT,
+    DEFAULT_TOOLS,
     DOMAIN,
 )
 
@@ -45,6 +50,9 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
             vol.Required(CONF_USERNAME, default=defaults.get(CONF_USERNAME, "")): str,
             vol.Required(CONF_PASSWORD): _PASSWORD,
+            vol.Optional(CONF_PAIRING): _PASSWORD,
+            vol.Optional("clear_pairing", default=False): bool,
+            vol.Required(CONF_PIN, default=defaults.get(CONF_PIN, "")): str,
             vol.Optional(CONF_FROM_ADDRESS, default=defaults.get(CONF_FROM_ADDRESS, "")): str,
         }
     )
@@ -54,15 +62,31 @@ class ProtonMailConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def _async_check(self, user_input: dict[str, Any]) -> str | None:
+        user_input[CONF_PIN] = mail.normalize_pin(user_input[CONF_PIN])
+        if not re.fullmatch("[0-9a-f]{64}", user_input[CONF_PIN]):
+            return "certificate_mismatch"
+        if user_input.pop("clear_pairing", False):
+            user_input[CONF_PAIRING] = ""
+        elif not user_input.get(CONF_PAIRING):
+            user_input.pop(CONF_PAIRING, None)
         account = mail.MailAccount(
+            pairing=user_input.get(CONF_PAIRING, ""),
             host=user_input[CONF_HOST].strip(),
             imap_port=user_input[CONF_IMAP_PORT],
             smtp_port=user_input[CONF_SMTP_PORT],
             username=user_input[CONF_USERNAME].strip(),
             password=user_input[CONF_PASSWORD],
+            pin=user_input[CONF_PIN],
         )
         try:
             await self.hass.async_add_executor_job(mail.verify_login, account)
+            if account.pairing:
+                try:
+                    await self.hass.async_add_executor_job(control.request, account, "version")
+                except mail.MailError:
+                    return "invalid_pairing"
+        except mail.CertificateError:
+            return "certificate_mismatch"
         except mail.AuthError:
             return "invalid_auth"
         except mail.MailError:
@@ -140,6 +164,12 @@ class ProtonMailOptionsFlow(OptionsFlow):
             else:
                 return self.async_create_entry(
                     data={
+                        **{
+                            f"expose_{name}": user_input.get(
+                                f"expose_{name}", name in DEFAULT_TOOLS
+                            )
+                            for name in ALL_TOOLS
+                        },
                         CONF_ALLOW_SEND: user_input.get(CONF_ALLOW_SEND, False),
                         CONF_ALLOW_MODIFY: user_input.get(CONF_ALLOW_MODIFY, False),
                     }
@@ -154,6 +184,9 @@ class ProtonMailOptionsFlow(OptionsFlow):
             ): TextSelector(TextSelectorConfig(multiline=True)),
             vol.Optional(CONF_ALLOW_AGENT_EDIT, default=instructions.allow_agent_edit): bool,
         }
+        for name in ALL_TOOLS:
+            key = f"expose_{name}"
+            schema[vol.Optional(key, default=options.get(key, name in DEFAULT_TOOLS))] = bool
         if instructions.history:
             schema[vol.Optional(CONF_RESTORE_PREVIOUS, default=False)] = bool
         return self.async_show_form(

@@ -1,6 +1,6 @@
 # Proton Mail Bridge
 
-Kører den **officielle Proton Mail Bridge** (bygget fra kildekode, v3.27.2) i Home Assistant.
+Kører **Proton Mail Bridge med en lokal udvidelse til Home Assistant** (bygget fra kildekode, v3.27.2) i Home Assistant.
 Sammen med integrationen **Proton Mail (Bridge)** fra samme repo får Assist og HA's
 MCP-server værktøjerne `proton_mail_*`.
 
@@ -19,6 +19,19 @@ Du kan bare lukke panelet, for Bridge kører videre. `exit` stopper Bridge, men 
 igen inden for 10 sekunder.
 
 ## 2. Sæt integrationen op
+
+Ved opdatering skal du installere add-on 0.3.0 først. Åbn derefter **Omkonfigurer**
+på din eksisterende konto. Find SHA-256 i add-on-loggen. Begge linjer skal vise
+samme fingeraftryk. Kopiér værdien efter lighedstegnet. Ved ændringer skal du
+kontrollere det nye fingeraftryk, før du gemmer det.
+
+Du kan også skrive `ha-pair` i terminalen. Hele koden inklusive punktummet er
+privat og giver adgang til fem funktioner for alle konti i Bridge. Indsæt den i
+parringsfeltet. Vælg derefter værktøjerne under **Konfigurer**. Alle fem er slået
+fra som standard. Kontakterne gælder både MCP og Assist. Genopret forbindelsen i
+din MCP-klient, hvis listen ikke opdateres. Del aldrig koden eller terminalbilleder.
+Brug krypteret backup. Hold port 9443 på det interne netværk.
+
 
 1. Installér integrationen **Proton Mail (Bridge)** (HACS eller `custom_components/proton_mail`).
 2. Gå til **Indstillinger → Enheder & tjenester → Tilføj integration → Proton Mail (Bridge)**.

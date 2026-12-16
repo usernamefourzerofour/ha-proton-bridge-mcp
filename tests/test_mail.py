@@ -27,12 +27,30 @@ class FakeIMAP:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
 
+    def response(self, key):
+        return key, [b"15"]
+
     def uid(self, *args):
         self.calls.append(("uid", *args))
         if args[0] == "SEARCH":
             return "OK", [b"3 7 9"]
-        if args[0] == "FETCH" and "BODY.PEEK[]" in args[2]:
-            return "OK", [(b"1 (UID 7 FLAGS (\\Seen) BODY[] {10}", ORIGINAL), b")"]
+        if args[0] == "FETCH" and args[1] == "*":
+            return "OK", [b"3 (UID 9)"]
+        if args[0] == "FETCH" and "BODYSTRUCTURE" in args[2]:
+            return "OK", [
+                b'1 (UID 7 FLAGS (\\Seen) BODYSTRUCTURE (("TEXT" "HTML" NIL NIL NIL "7BIT" 62 1)'
+                b'("APPLICATION" "PDF" NIL NIL NIL "BASE64" 4000000 NIL '
+                b'("ATTACHMENT" ("FILENAME" "foo.pdf"))) "MIXED"))'
+            ]
+        if args[0] == "FETCH" and "<0." in args[2]:
+            header, body = ORIGINAL.split(b"\r\n\r\n")
+            if "[1.MIME]" in args[2]:
+                raw = b"Content-Type: text/html; charset=utf-8"
+            elif "[1]" in args[2]:
+                raw = body
+            else:
+                raw = header + b"\r\n\r\n"
+            return "OK", [(b"1 (UID 7 BODY[1] {10}", raw), b")"]
         if args[0] == "FETCH":
             return "OK", [
                 (b"1 (UID 9 BODY[HEADER.FIELDS (FROM SUBJECT)] {40}", b"From: A <a@x.dk>\r\n\r\n"),
@@ -90,12 +108,14 @@ def test_folders_decode_names(fake) -> None:
 
 
 def test_list_newest_first_with_flags(fake) -> None:
-    messages = mail.list_messages(ACCOUNT, "INBOX", 2, unread_only=True)
+    page = mail.list_messages(ACCOUNT, "INBOX", 2, unread_only=True)
+    messages = page["messages"]
+    assert page["next_cursor"] == "15:6"
     assert [m["uid"] for m in messages] == ["9", "7"]
     assert messages[0]["flagged"] and messages[0]["unread"]
     assert not messages[1]["unread"]
     assert messages[1]["subject"] == "Fodboldtræning"
-    assert ("uid", "SEARCH", "UNSEEN") in fake.calls
+    assert ("uid", "SEARCH", "UID 1:9", "UNSEEN") in fake.calls
 
 
 def test_search_sends_one_non_ascii_value_as_literal(fake) -> None:
@@ -105,6 +125,7 @@ def test_search_sends_one_non_ascii_value_as_literal(fake) -> None:
         "SEARCH",
         "CHARSET",
         "UTF-8",
+        "UID 1:9",
         "SINCE",
         '"01-Dec-2026"',
         "FROM",
@@ -112,8 +133,8 @@ def test_search_sends_one_non_ascii_value_as_literal(fake) -> None:
         "SUBJECT",
     )
     assert fake.literal == "Børn".encode()
-    with pytest.raises(mail.MailError):
-        mail.search_messages(ACCOUNT, "INBOX", sender="Søren", subject="Børn")
+    mail.search_messages(ACCOUNT, "INBOX", sender="Søren", subject="Børn")
+    assert len([c for c in fake.calls if c[1] == "SEARCH"]) == 3
     with pytest.raises(mail.MailError):
         mail.search_messages(ACCOUNT, "INBOX", since="1/12")
 
@@ -122,6 +143,8 @@ def test_get_message_reads_html_without_marking(fake) -> None:
     msg = mail.get_message(ACCOUNT, "INBOX", "7", 1000)
     assert msg["body"] == "Hej\n\nKan du torsdag?"
     assert msg["unread"] is False
+    assert msg["attachments"][0]["filename"] == "foo.pdf"
+    assert not any("PEEK[2" in str(c) or "PEEK[]" in str(c) for c in fake.calls)
     assert ("select", "INBOX", True) in fake.calls
 
 
@@ -176,6 +199,7 @@ def test_imap_errors_become_mail_errors(monkeypatch) -> None:
 
 def test_login_failure_is_auth_error(monkeypatch) -> None:
     class Refusing:
+        sock = object()
         error = mail.imaplib.IMAP4.error
 
         def __init__(self, *args, **kwargs) -> None:
@@ -191,5 +215,62 @@ def test_login_failure_is_auth_error(monkeypatch) -> None:
             pass
 
     monkeypatch.setattr(mail.imaplib, "IMAP4", Refusing)
+    monkeypatch.setattr(mail, "_verify_peer", lambda *_: None)
     with pytest.raises(mail.AuthError):
         mail.verify_login(ACCOUNT)
+
+
+def test_unknown_charset():
+    raw = b"Content-Type: text/plain; charset=not-a-charset\r\n\r\nHej"
+    assert mail.body_text(mail.message_from_bytes(raw, policy=mail.policy.default)) == "Hej"
+
+
+def test_invalidated_cursor(fake):
+    with pytest.raises(mail.MailError, match="Mailbox changed"):
+        mail.list_messages(ACCOUNT, "INBOX", 20, False, "12:500")
+
+
+def test_missing_uid_never_reports_success(fake):
+    fake.uid = lambda *a: ("OK", [None])
+    with pytest.raises(mail.MailError):
+        mail.move_message(ACCOUNT, "INBOX", "7", "Trash")
+    with pytest.raises(mail.MailError):
+        mail.mark_read(ACCOUNT, "INBOX", "7", True)
+
+
+def test_changes_verify_result(fake):
+    before = ("OK", [b"1 (UID 7 FLAGS ())"])
+    after = ("OK", [b"1 (UID 7 FLAGS (\\Seen))"])
+    steps = iter([before, ("OK", []), after, after, ("OK", []), ("OK", [None])])
+    fake.uid = lambda *a: next(steps)
+    assert mail.mark_read(ACCOUNT, "INBOX", "7", True)["read"]
+    assert mail.move_message(ACCOUNT, "INBOX", "7", "Archive")["status"] == "moved"
+
+
+def test_partial_delivery(monkeypatch):
+    from unittest.mock import MagicMock
+
+    server = MagicMock()
+    server.__enter__.return_value.send_message.return_value = {"y@example.org": (550, b"no")}
+    monkeypatch.setattr(mail, "smtp", lambda account: server)
+    msg = mail.build_message(ACCOUNT, ["x@example.org", "y@example.org"], "Subject", "Text")
+    result = mail.send(ACCOUNT, msg)
+    assert result["status"] == "partially_sent"
+    assert result["accepted"] == ["x@example.org"]
+    assert result["refused"] == ["y@example.org"]
+
+
+def test_pin_checked_before_login():
+    from unittest.mock import patch
+
+    with patch.object(mail.imaplib, "IMAP4") as conn:
+        conn.return_value.sock.getpeercert.return_value = b"unexpected"
+        with pytest.raises(mail.CertificateError):
+            mail.verify_login(ACCOUNT)
+        conn.return_value.login.assert_not_called()
+    with patch.object(mail.smtplib, "SMTP") as conn:
+        server = conn.return_value.__enter__.return_value
+        server.sock.getpeercert.return_value = b"unexpected"
+        with pytest.raises(mail.CertificateError), mail.smtp(ACCOUNT):
+            pass
+        server.login.assert_not_called()

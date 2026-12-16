@@ -12,3 +12,11 @@ jobs:
       - run: ruff check . && ruff format --check .
       - run: pytest -q
       - run: bash -n proton_bridge/run.sh
+      - run: bash -n proton_bridge/health.sh
+  addon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -t proton-bridge-ci proton_bridge
+      - run: docker run --rm --entrypoint bash proton-bridge-ci -ec 'command -v ttyd socat openssl tmux && ! ldd /usr/local/bin/bridge | grep "not found"'

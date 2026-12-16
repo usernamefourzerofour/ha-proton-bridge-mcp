@@ -17,9 +17,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import llm
 from homeassistant.util.json import JsonObjectType
 
-from . import mail
+from . import control, mail
 from .agent_instructions import BY_AGENT, MAX_INSTRUCTIONS_LENGTH, async_get_instructions
-from .const import CONF_ALLOW_MODIFY, CONF_ALLOW_SEND, DOMAIN
+from .const import BRIDGE_TOOLS, CONF_ALLOW_MODIFY, CONF_ALLOW_SEND, DEFAULT_TOOLS, DOMAIN
+from .monitor import monitor_for
 
 # 2026.10+: a tool names its integration and returns ToolResult.
 # Older cores don't know those types and still expect a JSON object.
@@ -48,10 +49,14 @@ API_PROMPT = (
     "replies. Folders are named like INBOX, Sent, Drafts, Archive, Spam, Trash, 'All Mail', "
     "'Folders/<name>' and 'Labels/<name>'. Messages are identified by uid together with "
     "their folder. Reading never marks mail as read. "
+    "For multiple accounts specify account. Show To, Cc and Bcc before sending. "
+    "Never automatically retry a partial or uncertain send. "
     "Prefer proton_mail_create_draft and proton_mail_create_reply_draft: the draft lands in "
     "the user's Proton drafts and they send it themselves. proton_mail_send_email exists "
     "only if the user has allowed sending; before using it, show the user the recipients, "
     "subject and text and wait for their yes in this conversation. "
+    "If next_cursor is set, pass it as cursor with the same filters to continue, even on an "
+    "empty page. Only change Bridge settings on direct user request. "
     "Call proton_mail_get_instructions first: it holds the user's standing instructions. "
     + SAFETY_NOTE
 )
@@ -64,6 +69,10 @@ NO_INSTRUCTIONS = (
 
 _ACCOUNT = vol.Optional(
     "account", description="Bridge username of the account; only needed with several accounts"
+)
+_CURSOR = vol.Optional(
+    "cursor",
+    description="Use next_cursor from the previous page with the same account, folder and filters",
 )
 _FOLDER = vol.Optional("folder", description="Folder name, default INBOX")
 _LIMIT = vol.Optional("limit", description=f"Max messages, 1-{mail.MAX_LIST}, default 20")
@@ -94,18 +103,32 @@ def _option(hass: HomeAssistant, key: str) -> bool:
 
 async def _admin_error(hass: HomeAssistant, llm_context: llm.LLMContext) -> Any | None:
     user_id = llm_context.context.user_id if llm_context.context else None
-    if user_id is None:
-        return None
-    user = await hass.auth.async_get_user(user_id)
-    if user is None or not user.is_admin:
+    user = await hass.auth.async_get_user(user_id) if user_id else None
+    if user is None or not user.is_active or not user.is_admin:
         return _result(
             {"error": "Kun Home Assistant-administratorer kan bruge Proton Mail."}, error=True
         )
+    if not _entries(hass):
+        return _result({"error": "No active account."}, error=True)
     return None
 
 
 class ToolError(Exception):
     """Sent back to the AI as text."""
+
+
+def _exposed(entry, tool):
+    name = tool.name.removeprefix("proton_mail_")
+    required = getattr(tool, "requires", None)
+    return (
+        entry.options.get("expose_" + name, name in DEFAULT_TOOLS)
+        and (name not in BRIDGE_TOOLS or bool(entry.runtime_data.pairing))
+        and (not required or entry.options.get(required, False))
+    )
+
+
+def _visible(hass, tool):
+    return [entry for entry in _entries(hass) if _exposed(entry, tool)]
 
 
 class _MailTool(llm.Tool):
@@ -121,13 +144,29 @@ class _MailTool(llm.Tool):
             return denied
         args = dict(tool_input.tool_args)
         try:
-            entry = self._entry(hass, args.pop("account", None))
-            if self.requires and not entry.options.get(self.requires, False):
+            selected = args.pop("account", None)
+            if selected is None and len(_entries(hass)) > 1:
+                raise ToolError("Specify account when multiple accounts are active.")
+            entry = self._entry(hass, selected)
+            if not _exposed(entry, self):
                 raise ToolError(
-                    f"Not allowed for this account. The user can turn on '{self.requires}' "
+                    "Not allowed for this account. Check tool exposure and permissions "
                     "under Settings > Devices & services > Proton Mail > Configure."
                 )
-            data = await hass.async_add_executor_job(self.run, entry.runtime_data, args)
+            monitor = monitor_for(hass, entry)
+            async with monitor.limit:
+                if entry not in _visible(hass, self):
+                    raise ToolError("Account or permission no longer available")
+                try:
+                    data = await hass.async_add_executor_job(self.run, entry.runtime_data, args)
+                except mail.MailError as err:
+                    monitor.record(type(err).__name__)
+                    raise
+                monitor.record(
+                    data.get("status")
+                    if data.get("status") in ("partially_sent", "rejected")
+                    else None
+                )
         except (ToolError, mail.MailError) as err:
             return _result({"error": str(err)}, error=True)
         return _result(data)
@@ -140,10 +179,7 @@ class _MailTool(llm.Tool):
         if account is None:
             return entries[0]
         for entry in entries:
-            if account.casefold() in (
-                entry.runtime_data.username.casefold(),
-                entry.title.casefold(),
-            ):
+            if account.casefold() == entry.runtime_data.username.casefold():
                 return entry
         names = ", ".join(e.runtime_data.username for e in entries)
         raise ToolError(f"Unknown account {account!r}. Accounts: {names}")
@@ -170,6 +206,7 @@ class ListMessagesTool(_MailTool):
             _ACCOUNT: str,
             _FOLDER: str,
             _LIMIT: _limit(),
+            _CURSOR: str,
             vol.Optional("unread_only", description="Only unread messages"): bool,
         }
     )
@@ -177,10 +214,13 @@ class ListMessagesTool(_MailTool):
 
     def run(self, account, args):
         folder = args.get("folder", "INBOX")
-        messages = mail.list_messages(
-            account, folder, args.get("limit", 20), args.get("unread_only", False)
+        return mail.list_messages(
+            account,
+            folder,
+            args.get("limit", 20),
+            args.get("unread_only", False),
+            args.get("cursor"),
         )
-        return {"folder": folder, "messages": messages}
 
 
 class SearchMessagesTool(_MailTool):
@@ -200,13 +240,14 @@ class SearchMessagesTool(_MailTool):
             vol.Optional("before", description="Before this date, YYYY-MM-DD"): str,
             vol.Optional("unread_only", description="Only unread messages"): bool,
             _LIMIT: _limit(),
+            _CURSOR: str,
         }
     )
     annotations = _annotations(True, False, False)
 
     def run(self, account, args):
         folder = args.pop("folder", "INBOX")
-        return {"folder": folder, "messages": mail.search_messages(account, folder, **args)}
+        return mail.search_messages(account, folder, **args)
 
 
 class GetMessageTool(_MailTool):
@@ -364,18 +405,34 @@ class GetInstructionsTool(llm.Tool):
     ) -> Any:
         if (denied := await _admin_error(hass, llm_context)) is not None:
             return denied
+        entries = _visible(hass, self)
+        if not entries:
+            return _result({"error": "Tool disabled."}, error=True)
         instructions = await async_get_instructions(hass)
         return _result(
             {
                 "guidance": API_PROMPT,
                 "instructions": instructions.text or NO_INSTRUCTIONS,
-                "written_by_user": bool(instructions.text),
+                "written_by_user": instructions.updated_by == "user",
+                "agent_source": instructions.agent_source,
                 "last_changed_by": instructions.updated_by,
-                "agents_may_change": instructions.allow_agent_edit,
+                "agents_may_change": instructions.allow_agent_edit
+                and bool(_visible(hass, SetInstructionsTool())),
                 "updated": instructions.updated,
-                "accounts": [e.runtime_data.username for e in _entries(hass)],
-                "sending_allowed": _option(hass, CONF_ALLOW_SEND),
-                "changes_allowed": _option(hass, CONF_ALLOW_MODIFY),
+                "accounts": [e.runtime_data.username for e in entries],
+                "account_permissions": [
+                    {
+                        "account": e.runtime_data.username,
+                        "allow_send": _exposed(e, SendEmailTool()),
+                        "allow_modify": _exposed(e, MoveMessageTool())
+                        or _exposed(e, MarkReadTool()),
+                    }
+                    for e in entries
+                ],
+                "sending_allowed": any(_exposed(e, SendEmailTool()) for e in entries),
+                "changes_allowed": any(
+                    _exposed(e, MoveMessageTool()) or _exposed(e, MarkReadTool()) for e in entries
+                ),
                 "safety": SAFETY_NOTE,
             }
         )
@@ -404,10 +461,17 @@ class SetInstructionsTool(llm.Tool):
     ) -> Any:
         if (denied := await _admin_error(hass, llm_context)) is not None:
             return denied
+        entries = _visible(hass, self)
+        if not entries:
+            return _result({"error": "Tool disabled."}, error=True)
         instructions = await async_get_instructions(hass)
         previous = instructions.text
         try:
-            await instructions.async_set(tool_input.tool_args["text"], by=BY_AGENT)
+            await instructions.async_set(
+                tool_input.tool_args["text"],
+                by=BY_AGENT,
+                agent_source=getattr(llm_context, "agent_id", None) or llm_context.platform,
+            )
         except PermissionError:
             return _result(
                 {
@@ -426,6 +490,70 @@ class SetInstructionsTool(llm.Tool):
                 "updated": instructions.updated,
             }
         )
+
+
+class BridgeAccounts(_MailTool):
+    name = "proton_mail_bridge_accounts"
+    description = (
+        "List all accounts on the paired Bridge, their login state and address mode. No passwords."
+    )
+    parameters = vol.Schema({_ACCOUNT: str})
+    annotations = _annotations(True, False, False)
+
+    def run(self, account, args):
+        return control.request(account, "accounts")
+
+
+class AllMailVisibility(_MailTool):
+    name = "proton_mail_all_mail_visibility"
+    description = (
+        "Read All Mail visibility. Change only on user request. Affects all Bridge clients."
+    )
+    parameters = vol.Schema({_ACCOUNT: str, vol.Optional("visible"): bool})
+    annotations = _annotations(False, True, False)
+
+    def run(self, account, args):
+        path = "all-mail"
+        if "visible" in args:
+            path += "/show" if args["visible"] else "/hide"
+        return control.request(account, path)
+
+
+class MailboxState(_MailTool):
+    name = "proton_mail_mailbox_state"
+    description = (
+        "Get Bridge-wide mailbox check status. Only start on request. No message export or repair."
+    )
+    parameters = vol.Schema(
+        {_ACCOUNT: str, vol.Optional("start"): bool, vol.Optional("check_flags"): bool}
+    )
+    annotations = _annotations(False, False, False)
+
+    def run(self, account, args):
+        path = "check/status"
+        if args.get("start"):
+            path = "check/flags" if args.get("check_flags") else "check"
+        return control.request(account, path)
+
+
+class BridgeVersion(_MailTool):
+    name = "proton_mail_bridge_version"
+    description = "Read the running Proton Bridge version."
+    parameters = vol.Schema({_ACCOUNT: str})
+    annotations = _annotations(True, False, False)
+
+    def run(self, account, args):
+        return control.request(account, "version")
+
+
+class CheckUpdates(_MailTool):
+    name = "proton_mail_check_updates"
+    description = "Ask Bridge to check for updates. Bridge's own automatic update policy applies."
+    parameters = vol.Schema({_ACCOUNT: str})
+    annotations = _annotations(False, False, True)
+
+    def run(self, account, args):
+        return control.request(account, "updates")
 
 
 class ProtonMailAPI(llm.API):
@@ -453,12 +581,21 @@ class ProtonMailAPI(llm.API):
             tools.append(SendEmailTool())
         if _option(self.hass, CONF_ALLOW_MODIFY):
             tools += [MarkReadTool(), MoveMessageTool()]
-        return llm.APIInstance(
-            api=self, api_prompt=API_PROMPT, llm_context=llm_context, tools=tools
+        tools.extend(
+            [BridgeAccounts(), AllMailVisibility(), MailboxState(), BridgeVersion(), CheckUpdates()]
         )
+        tools = [tool for tool in tools if _visible(self.hass, tool)]
+        prompt = API_PROMPT
+        if not _visible(self.hass, GetInstructionsTool()):
+            prompt = prompt.replace(
+                "Call proton_mail_get_instructions first: it holds the user's "
+                "standing instructions. ",
+                "",
+            )
+        return llm.APIInstance(api=self, api_prompt=prompt, llm_context=llm_context, tools=tools)
 
 
 @callback
 def async_register_llm_api(hass: HomeAssistant) -> Callable[[], None]:
-    """Register once from async_setup, so the MCP server and Assist can use it."""
+    """Register while at least one account is loaded."""
     return llm.async_register_api(hass, ProtonMailAPI(hass))

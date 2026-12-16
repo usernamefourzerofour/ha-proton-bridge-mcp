@@ -2,7 +2,7 @@
 
 ## Hvad er projektet
 Repo `ha-proton-bridge-mcp` med to dele:
-- **Add-on `proton_bridge/`** (slug `proton_bridge`): officiel Proton Mail Bridge bygget fra kildekode
+- **Add-on `proton_bridge/`** (slug `proton_bridge`): Proton Mail Bridge bygget fra kildekode med lokal GPL-udvidelse i ha_control.go
   (`ARG BRIDGE_VERSION` i `Dockerfile`; `ttyd` hentes som statisk binær med SHA256-tjek, da trixie ikke har pakken). Bridge kører i `--cli` i tmux; `ttyd` viser den i HA-panelet
   (ingress, kun admin). Bridge lytter på 127.0.0.1, så `socat` relæer IMAP 1143→**2143** og SMTP
   1025→**2525** på HA's interne netværk. Nøglering: GPG-nøgle uden passphrase + `pass` i `/data`.
@@ -18,8 +18,8 @@ Repo `ha-proton-bridge-mcp` med to dele:
 - Alle værktøjer kræver en HA-administrator (`_admin_error`).
 
 ## Arkitektur (integrationen)
-- `mail.py` — blokerende IMAP/SMTP mod Bridge (STARTTLS, selvsigneret cert). Kører i executor.
-  Mappenavne i modified UTF-7; højst ét ikke-ASCII søgefelt (sendes som literal). Læsning bruger
+- `mail.py` — blokerende IMAP/SMTP mod Bridge (STARTTLS, obligatorisk SHA-256-pinning før login). Kører i executor.
+  Mappenavne i modified UTF-7; flere UTF-8-felter via separate UID-søgninger og fællesmængde. Læsning bruger
   `BODY.PEEK`, så intet markeres som læst. Kladder via IMAP `APPEND` til `\Drafts`-mappen.
 - `llm_api.py` — `ProtonMailAPI`; `proton_mail_get_instructions` står først og returnerer
   `API_PROMPT` (MCP-serveren tilbyder ellers kun prompten som en MCP-prompt), brugerens tekst,
@@ -30,7 +30,7 @@ Repo `ha-proton-bridge-mcp` med to dele:
   i options-flowet (ingen panel), som også kan gendanne forrige version.
 - `config_flow.py` — vært/porte/brugernavn/Bridge-adgangskode, tjekkes med IMAP-login; unique_id =
   brugernavn. Reconfigure-trin. Options: tilladelser + instrukser.
-- Flere konti: værktøjerne tager `account` (brugernavn), ellers bruges den første.
+- Flere konti: værktøjerne tager `account` (brugernavn), som skal angives ved flere aktive konti. MCP og Assist deler 16 eksponeringskontakter. Kontrollér både visning og kald. De fem administrationsværktøjer kræver privat ha-pair-kode og gælder hele Bridge.
 
 ## Åbne opgaver
 1. Byg add-on'et på rigtig HA (aarch64 og amd64) og test login + `info`.

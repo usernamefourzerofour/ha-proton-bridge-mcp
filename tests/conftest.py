@@ -13,6 +13,7 @@ ENTRY_DATA = {
     CONF_SMTP_PORT: 2525,
     CONF_USERNAME: "test@example.com",
     CONF_PASSWORD: "bridge-pass",
+    "certificate_sha256": "a" * 64,
 }
 
 

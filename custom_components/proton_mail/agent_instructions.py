@@ -40,6 +40,7 @@ class AgentInstructions:
         self.text = ""
         self.updated: str | None = None
         self.updated_by: str | None = None
+        self.agent_source: str | None = None
         self.allow_agent_edit = False
         # Earlier versions, newest last: {"text", "updated", "updated_by"}.
         self.history: list[dict[str, Any]] = []
@@ -53,6 +54,7 @@ class AgentInstructions:
         if not isinstance(text, str):
             raise ValueError("Invalid agent instructions")
         self.text = text
+        self.agent_source = data.get("agent_source")
         self.updated = data.get("updated")
         self.updated_by = data.get("updated_by", BY_USER if text else None)
         self.allow_agent_edit = bool(data.get("allow_agent_edit", False))
@@ -66,6 +68,7 @@ class AgentInstructions:
             "text": self.text,
             "updated": self.updated,
             "updated_by": self.updated_by,
+            "agent_source": self.agent_source,
             "allow_agent_edit": self.allow_agent_edit,
             "has_previous": bool(self.history),
         }
@@ -81,6 +84,7 @@ class AgentInstructions:
                 "text": self.text,
                 "updated": self.updated,
                 "updated_by": self.updated_by,
+                "agent_source": self.agent_source,
                 "allow_agent_edit": self.allow_agent_edit,
                 "history": self.history,
             }
@@ -91,10 +95,13 @@ class AgentInstructions:
         self.text = state["text"]
         self.updated = state["updated"]
         self.updated_by = state["updated_by"]
+        self.agent_source = state["agent_source"]
         self.allow_agent_edit = state["allow_agent_edit"]
         self.history = state["history"]
 
-    async def async_set(self, text: str, by: str = BY_USER) -> None:
+    async def async_set(
+        self, text: str, by: str = BY_USER, agent_source: str | None = None
+    ) -> None:
         """Replace the text, keeping the old one in the history."""
         text = text.strip()
         if len(text) > MAX_INSTRUCTIONS_LENGTH:
@@ -114,7 +121,12 @@ class AgentInstructions:
                         "updated_by": state["updated_by"],
                     },
                 ][-MAX_HISTORY:]
-            state.update(text=text, updated=dt_util.utcnow().isoformat(), updated_by=by)
+            state.update(
+                text=text,
+                updated=dt_util.utcnow().isoformat(),
+                updated_by=by,
+                agent_source=agent_source,
+            )
             await self._commit(state)
 
     async def async_restore_previous(self) -> None:
@@ -128,6 +140,7 @@ class AgentInstructions:
                 text=previous["text"],
                 updated=dt_util.utcnow().isoformat(),
                 updated_by=BY_USER,
+                agent_source=None,
             )
             await self._commit(state)
 

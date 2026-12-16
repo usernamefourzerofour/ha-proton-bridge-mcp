@@ -67,7 +67,8 @@ async def test_options_set_permissions_and_instructions(hass: HomeAssistant) -> 
         {"allow_send": True, "instructions": "Underskriv med Erik.", "allow_agent_edit": False},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {"allow_send": True, "allow_modify": False}
+    assert entry.options["allow_send"] and not entry.options["allow_modify"]
+    assert entry.options["expose_get_message"] and not entry.options["expose_bridge_version"]
     instructions = await async_get_instructions(hass)
     assert instructions.text == "Underskriv med Erik."
 
@@ -80,3 +81,24 @@ async def test_options_set_permissions_and_instructions(hass: HomeAssistant) -> 
         result["flow_id"], {"restore_previous": True}
     )
     assert instructions.text == "Underskriv med Erik."
+
+
+async def test_setup_fingerprint_and_optional_pairing(hass):
+    result = await _start(hass)
+    with patch.object(mail, "verify_login") as login:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**ENTRY_DATA, "certificate_sha256": "bad"}
+        )
+        assert result["errors"]["base"] == "certificate_mismatch"
+        login.assert_not_called()
+        with patch("custom_components.proton_mail.control.request") as request:
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"],
+                {
+                    **ENTRY_DATA,
+                    "certificate_sha256": ":".join(["AB"] * 32),
+                    "management_pairing": "a" * 64 + "." + "b" * 64,
+                },
+            )
+            assert result["data"]["certificate_sha256"] == "ab" * 32
+            assert request.call_args.args[1] == "version"
