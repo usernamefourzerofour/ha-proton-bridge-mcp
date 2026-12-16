@@ -195,8 +195,8 @@ class ProtonMailOptionsFlow(OptionsFlow):
             errors=errors,
             description_placeholders={
                 "max_length": str(MAX_INSTRUCTIONS_LENGTH),
-                "last_changed_by": {"agent": "en AI-agent", "user": "dig"}.get(
-                    instructions.updated_by or "", "ingen"
+                "last_changed_by": {"agent": "an AI agent", "user": "you"}.get(
+                    instructions.updated_by or "", "no one"
                 ),
             },
         )

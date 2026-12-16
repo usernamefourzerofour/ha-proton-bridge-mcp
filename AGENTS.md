@@ -61,7 +61,7 @@ The keychain uses `pass` and a GPG key without a passphrase under `/data`.
 1. Build on real Home Assistant installations on aarch64 and amd64. Test
    `login` and `info`.
 2. Verify draft creation with `APPEND`, `MOVE` and searches containing
-   Danish characters such as æ, ø and å against a real Proton account.
+   multiple non-ASCII search terms against a real Proton account.
 3. Consider Supervisor discovery for the add-on hostname.
 4. Add support for reading attachment contents and sending attachments.
 
@@ -87,7 +87,7 @@ add-on version to detect an update.
 
 ## Style
 
-Write all repository documentation in English. Maintain English and Danish
-Home Assistant UI text in `strings.json` and `translations/`. Follow existing
+Use English only for documentation, UI strings, tool responses, comments and test fixtures.
+Keep `strings.json` and `translations/en.json` in sync. Follow existing
 Home Assistant patterns and Receipt Hub's LLM API. Keep changes focused and
 write descriptive commit messages.

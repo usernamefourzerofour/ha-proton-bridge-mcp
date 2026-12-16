@@ -64,23 +64,23 @@ async def test_options_set_permissions_and_instructions(hass: HomeAssistant) -> 
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"allow_send": True, "instructions": "Underskriv med Erik.", "allow_agent_edit": False},
+        {"allow_send": True, "instructions": "Sign as Erik.", "allow_agent_edit": False},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["allow_send"] and not entry.options["allow_modify"]
     assert entry.options["expose_get_message"] and not entry.options["expose_bridge_version"]
     instructions = await async_get_instructions(hass)
-    assert instructions.text == "Underskriv med Erik."
+    assert instructions.text == "Sign as Erik."
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"instructions": "Ny tekst"}
+        result["flow_id"], {"instructions": "New text"}
     )
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"restore_previous": True}
     )
-    assert instructions.text == "Underskriv med Erik."
+    assert instructions.text == "Sign as Erik."
 
 
 async def test_setup_fingerprint_and_optional_pairing(hass):

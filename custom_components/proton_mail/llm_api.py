@@ -106,7 +106,7 @@ async def _admin_error(hass: HomeAssistant, llm_context: llm.LLMContext) -> Any 
     user = await hass.auth.async_get_user(user_id) if user_id else None
     if user is None or not user.is_active or not user.is_admin:
         return _result(
-            {"error": "Kun Home Assistant-administratorer kan bruge Proton Mail."}, error=True
+            {"error": "Only Home Assistant administrators can use Proton Mail."}, error=True
         )
     if not _entries(hass):
         return _result({"error": "No active account."}, error=True)
@@ -474,10 +474,7 @@ class SetInstructionsTool(llm.Tool):
             )
         except PermissionError:
             return _result(
-                {
-                    "error": "Brugeren har ikke tilladt AI-agenter at ændre instrukserne. "
-                    "Det slås til under Proton Mail > Konfigurer."
-                },
+                {"error": "Agent edits are disabled. Enable them under Proton Mail > Configure."},
                 error=True,
             )
         except (ValueError, OSError) as err:

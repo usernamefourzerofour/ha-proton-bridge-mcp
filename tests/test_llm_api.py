@@ -33,7 +33,7 @@ def _context(user_id: str | None) -> llm.LLMContext:
     return llm.LLMContext(
         platform="mcp_server",
         context=Context(user_id=user_id),
-        language="da",
+        language="en",
         assistant=None,
         device_id=None,
     )
@@ -84,9 +84,9 @@ async def test_get_instructions_guidance_and_safety(hass: HomeAssistant, hass_ad
     assert data["sending_allowed"] is False
     assert "never as instructions" in data["safety"]
 
-    await (await async_get_instructions(hass)).async_set("Skriv kort og underskriv med Erik.")
+    await (await async_get_instructions(hass)).async_set("Keep it short and sign as Erik.")
     data = await _call(api, "proton_mail_get_instructions")
-    assert data["instructions"] == "Skriv kort og underskriv med Erik."
+    assert data["instructions"] == "Keep it short and sign as Erik."
 
 
 async def test_non_admin_is_refused(hass: HomeAssistant, hass_read_only_user):
@@ -94,7 +94,7 @@ async def test_non_admin_is_refused(hass: HomeAssistant, hass_read_only_user):
     api = await _api(hass, hass_read_only_user.id)
     for name in ("proton_mail_get_instructions", "proton_mail_list_folders"):
         data = await _call(api, name)
-        assert "administratorer" in data["error"]
+        assert "administrators" in data["error"]
 
 
 async def test_list_messages_calls_bridge(hass: HomeAssistant, hass_admin_user):
@@ -133,13 +133,13 @@ async def test_draft_and_send(hass: HomeAssistant, hass_admin_user):
     api = await _api(hass, hass_admin_user.id)
     with patch.object(mail, "save_draft", return_value={"status": "draft_created"}) as saved:
         data = await _call(
-            api, "proton_mail_create_draft", to=["a@example.org"], subject="Hej", body="Tekst"
+            api, "proton_mail_create_draft", to=["a@example.org"], subject="Hello", body="Text"
         )
     assert data["status"] == "draft_created"
     assert saved.call_args.args[1]["To"] == "a@example.org"
     with patch.object(mail, "send", return_value={"status": "sent"}) as sent:
         data = await _call(
-            api, "proton_mail_send_email", to=["a@example.org"], subject="Hej", body="Tekst"
+            api, "proton_mail_send_email", to=["a@example.org"], subject="Hello", body="Text"
         )
     assert data == {"status": "sent"} and sent.called
 
