@@ -1,0 +1,25 @@
+configuration:
+  imap_username:
+    name: Bridge username
+    description: Username shown by the `info` command in the Bridge panel (usually your Proton address).
+  imap_password:
+    name: Bridge password
+    description: Bridge-generated password shown by `info`. NOT your Proton password.
+  from_address:
+    name: From address
+    description: Sender address for drafts/sent mail. Empty = Bridge username.
+  mcp_token:
+    name: MCP token
+    description: Bearer token for the MCP server. Empty = auto-generated (shown in the log).
+  allow_send:
+    name: Allow sending
+    description: Lets the AI send mail directly (send_email). Off = drafts only.
+  allow_modify:
+    name: Allow changes
+    description: Lets the AI mark as read and move messages.
+  expose_smtp:
+    name: Expose SMTP (port 2525)
+    description: For Home Assistant's SMTP notify integration.
+  expose_imap:
+    name: Expose IMAP (port 2143)
+    description: For Home Assistant's IMAP integration.
