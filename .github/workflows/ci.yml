@@ -18,7 +18,15 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --platform linux/amd64 -t proton-bridge-ci proton_bridge
+      - name: Build the amd64 add-on
+        run: |
+          set -euo pipefail
+          if ! docker build --platform linux/amd64 -t proton-bridge-ci proton_bridge 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            grep -Eq 'ERROR:.*(auth.docker.io|registry-1.docker.io)' "$RUNNER_TEMP/build.log" || exit 1
+            echo "Docker Hub unavailable. Using the Docker Official Images mirror on Amazon ECR Public."
+            sed 's|^FROM |FROM public.ecr.aws/docker/library/|' proton_bridge/Dockerfile |
+              docker build -f - --platform linux/amd64 -t proton-bridge-ci proton_bridge
+          fi
       - run: docker run --rm --entrypoint bash proton-bridge-ci -ec 'command -v socat openssl tmux && ! ldd /usr/local/bin/bridge | grep "not found"'
       - name: Check the panel and status API across a Bridge restart
         run: |
