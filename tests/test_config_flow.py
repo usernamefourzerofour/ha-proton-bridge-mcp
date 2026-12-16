@@ -17,9 +17,10 @@ from .conftest import ENTRY_DATA
 
 
 async def _start(hass: HomeAssistant):
-    return await hass.config_entries.flow.async_init(
+    result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
+    return await hass.config_entries.flow.async_configure(result["flow_id"], {"manual_setup": True})
 
 
 async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
@@ -102,3 +103,69 @@ async def test_setup_fingerprint_and_optional_pairing(hass):
             )
             assert result["data"]["certificate_sha256"] == "ab" * 32
             assert request.call_args.args[1] == "version"
+
+
+async def test_single_code_setup(hass):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert set(result["data_schema"].schema) == {"setup_code", "manual_setup"}
+    code = "PB1.local-proton-bridge." + "c" * 64 + "." + "b" * 64
+    with (
+        patch(
+            "custom_components.proton_mail.control._post",
+            return_value={**ENTRY_DATA, "allow_send": True, "host": "ignored"},
+        ) as post,
+        patch.object(mail, "verify_login") as login,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"setup_code": code}
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        post.assert_called_once_with("local-proton-bridge", "c" * 64, "redeem", "Setup " + "b" * 64)
+        login.assert_called_once()
+        assert result["data"] == ENTRY_DATA
+
+
+async def test_bad_setup_code(hass):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    with (
+        patch.object(mail, "verify_login") as login,
+        patch(
+            "custom_components.proton_mail.control._post", side_effect=mail.MailError("expired")
+        ) as post,
+    ):
+        for code in ("", "bad", "PB1.local-proton-bridge." + "a" * 64 + "." + "b" * 64):
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], {"setup_code": code}
+            )
+            assert result["errors"]["base"] == "invalid_setup_code"
+        post.assert_called_once()
+        login.assert_not_called()
+
+
+async def test_reconfigure_code_keeps_options_and_sender(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="test",
+        unique_id=ENTRY_DATA["username"],
+        options={"allow_send": True},
+        data={**ENTRY_DATA, "management_pairing": "existing", "from_address": "alias@example.com"},
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id}
+    )
+    with (
+        patch(
+            "custom_components.proton_mail.control.redeem",
+            return_value={**ENTRY_DATA, "password": "changed"},
+        ),
+        patch.object(mail, "verify_login"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"setup_code": "example"}
+        )
+        assert result["reason"] == "reconfigure_successful"
+        assert entry.data["password"] == "changed"
+        assert entry.data["management_pairing"] == "existing"
+        assert entry.data["from_address"] == "alias@example.com"
+        assert entry.options["allow_send"]

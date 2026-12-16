@@ -1,43 +1,41 @@
 {
   "config": {
     "step": {
-      "user": {
-        "title": "Proton Mail Bridge",
-        "description": "Connect to Proton Mail Bridge running in the add-on. Log in to Bridge in the add-on panel first, open Integration setup and copy the username and the Bridge password (not your Proton password). The host is the add-on's hostname, shown on its Info page.",
+      "manual": {
+        "title": "Manual setup",
+        "description": "Open Integration setup → Manual setup in the Bridge panel. Use your Bridge password here.",
         "data": {
           "host": "Host",
           "imap_port": "IMAP port",
           "smtp_port": "SMTP port",
           "username": "Bridge username",
           "password": "Bridge password",
-          "from_address": "From address (optional)",
           "certificate_sha256": "SHA-256 from Integration setup",
           "management_pairing": "Private pairing code (optional)",
-          "clear_pairing": "Remove saved pairing"
+          "clear_pairing": "Remove saved pairing",
+          "from_address": "From address (optional)"
         },
         "data_description": {
           "host": "Add-on hostname, e.g. 1a2b3c4d-proton-bridge or local-proton-bridge",
           "from_address": "Sender for drafts and sent mail. Empty = the Bridge username.",
           "certificate_sha256": "Copy the fingerprint from the Bridge panel. IMAP and SMTP must match.",
-          "management_pairing": "Open Integration setup in the Bridge panel and reveal the pairing code. Leave blank to keep an existing pairing."
+          "management_pairing": "Leave blank to keep an existing pairing."
+        }
+      },
+      "user": {
+        "title": "Connect Proton Mail Bridge",
+        "description": "In the Proton Bridge panel, open Integration setup → Copy setup code. Paste the private code here within 5 minutes. Copy a fresh code for each attempt.",
+        "data": {
+          "setup_code": "Setup code",
+          "manual_setup": "Enter settings manually instead"
         }
       },
       "reconfigure": {
-        "title": "Proton Mail Bridge",
+        "title": "Reconnect Proton Mail Bridge",
+        "description": "In the Proton Bridge panel, open Integration setup → Copy setup code. Paste the private code here within 5 minutes. Copy a fresh code for each attempt. Existing pairing and sender settings are kept unless changed in manual setup.",
         "data": {
-          "host": "Host",
-          "imap_port": "IMAP port",
-          "smtp_port": "SMTP port",
-          "username": "Bridge username",
-          "password": "Bridge password",
-          "from_address": "From address (optional)",
-          "certificate_sha256": "SHA-256 from Integration setup",
-          "management_pairing": "Private pairing code (optional)",
-          "clear_pairing": "Remove saved pairing"
-        },
-        "data_description": {
-          "certificate_sha256": "Copy the fingerprint from the Bridge panel. IMAP and SMTP must match.",
-          "management_pairing": "Open Integration setup in the Bridge panel and reveal the pairing code. Leave blank to keep an existing pairing."
+          "setup_code": "Setup code",
+          "manual_setup": "Enter settings manually instead"
         }
       }
     },
@@ -45,7 +43,8 @@
       "cannot_connect": "Cannot reach Proton Mail Bridge. Is the add-on running, and are host and ports right?",
       "invalid_auth": "Bridge rejected the username or Bridge password.",
       "certificate_mismatch": "Bridge certificate fingerprint mismatch.",
-      "invalid_pairing": "Could not pair with Bridge."
+      "invalid_pairing": "Could not pair with Bridge.",
+      "invalid_setup_code": "Could not use this code. Check that Bridge is running and copy a fresh setup code."
     },
     "abort": {
       "already_configured": "This account is already set up.",

@@ -44,7 +44,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/status", "/login", "/cancel", "/pairing", "/password", "/logout", "/all-mail/show", "/all-mail/hide", "/check", "/check/status", "/updates":
+	case "/setup-code", "/status", "/login", "/cancel", "/pairing", "/password", "/logout", "/all-mail/show", "/all-mail/hide", "/check", "/check/status", "/updates":
 	default:
 		w.WriteHeader(404)
 		return

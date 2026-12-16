@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Added to the upstream CLI package at image build time. No terminal access,
-// arbitrary commands, credentials, message contents or raw logs over HTTP.
+// The management bearer cannot redeem setup grants or read mail passwords.
 package cli
 
 import (
@@ -35,11 +34,39 @@ func (f *frontendCLI) setupHA() {
 		log.Error("HA management key unavailable")
 		return
 	}
+	var codes setupCodes
+	pairing := fmt.Sprintf("%x.%s", sha256.Sum256(pair.Certificate[0]), token)
 	var mu sync.Mutex
 	check := haResult{"status": "idle"}
 	var last time.Time
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.Path == "/redeem" {
+			// Separate, single-use authorization. The regular management token is never enough.
+			secret, found := strings.CutPrefix(r.Header.Get("Authorization"), "Setup ")
+			if r.Method != "POST" || !found || len(secret) != 64 {
+				w.WriteHeader(403)
+				return
+			}
+			grant, ok := codes.redeem(secret)
+			if !ok {
+				w.WriteHeader(403)
+				return
+			}
+			user, err := f.bridge.GetUserInfo(grant.account)
+			pin := f.mailPin()
+			if err != nil || user.State != bridge.Connected || !setupAddress(user, grant.address) || pin == "" {
+				w.WriteHeader(409)
+				return
+			}
+			out := haResult{"username": grant.address, "password": string(user.BridgePass), "certificate_sha256": pin}
+			if grant.management {
+				out["management_pairing"] = pairing
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(out)
+			return
+		}
 		if r.Method != "POST" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -133,7 +160,7 @@ func (f *frontendCLI) setupHA() {
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	})
-	f.startPanel(handler, token, fmt.Sprintf("%x.%s", sha256.Sum256(pair.Certificate[0]), token))
+	f.startPanel(handler, token, pairing, &codes)
 	server := &http.Server{Addr: ":9443", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}}
 	go func() {
 		if err := server.ListenAndServeTLS("", ""); err != nil {

@@ -30,6 +30,7 @@ func panelEvent(event string) {
 
 type panelInput struct {
 	Username, Password, Code, Mailbox, Ticket, Account string
+	Management                                         bool
 }
 
 type loginStep struct {
@@ -135,13 +136,30 @@ func (p *panelLogin) login(ctx context.Context, username, password string, verif
 	return finish(ctx, panelInput{})
 }
 
-func (f *frontendCLI) panelStatus() haResult {
+func panelHost() string {
 	host, _ := os.Hostname()
-	data := haResult{"version": fmt.Sprint(f.bridge.GetCurrentVersion()), "host": strings.ReplaceAll(host, "_", "-"), "visible": f.bridge.GetShowAllMail()}
+	return strings.ToLower(strings.ReplaceAll(host, "_", "-"))
+}
+
+func (f *frontendCLI) mailPin() string {
 	cert, _ := f.bridge.GetBridgeTLSCert()
 	if block, _ := pem.Decode(cert); block != nil {
-		data["fingerprint"] = fmt.Sprintf("%x", sha256.Sum256(block.Bytes))
+		return fmt.Sprintf("%x", sha256.Sum256(block.Bytes))
 	}
+	return ""
+}
+
+func setupAddress(user bridge.UserInfo, address string) bool {
+	for i, candidate := range user.Addresses {
+		if (i == 0 || user.AddressMode != vault.CombinedMode) && candidate == address && address != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *frontendCLI) panelStatus() haResult {
+	data := haResult{"version": fmt.Sprint(f.bridge.GetCurrentVersion()), "host": panelHost(), "visible": f.bridge.GetShowAllMail(), "fingerprint": f.mailPin()}
 	rows := []haResult{}
 	for _, id := range f.bridge.GetUserIDs() {
 		user, err := f.bridge.GetUserInfo(id)
@@ -164,7 +182,7 @@ func (f *frontendCLI) panelStatus() haResult {
 	return data
 }
 
-func (f *frontendCLI) startPanel(control http.Handler, token, pairing string) {
+func (f *frontendCLI) startPanel(control http.Handler, token, pairing string, codes *setupCodes) {
 	login := &panelLogin{f: f, steps: make(map[string]loginStep)}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -192,6 +210,16 @@ func (f *frontendCLI) startPanel(control http.Handler, token, pairing string) {
 			}
 		case "/cancel":
 			login.take(in.Ticket).discard()
+		case "/setup-code":
+			user, err := f.bridge.GetUserInfo(in.Account)
+			if err != nil || user.State != bridge.Connected || !setupAddress(user, in.Username) || f.mailPin() == "" {
+				out["error"] = "Refresh the account and try again."
+			} else if secret, err := codes.issue(in.Account, in.Username, in.Management); err != nil {
+				out["error"] = "Unable to create setup code."
+			} else {
+				pin, _, _ := strings.Cut(pairing, ".")
+				out["value"] = "PB1." + panelHost() + "." + pin + "." + secret
+			}
 		case "/pairing":
 			out["value"] = pairing
 		case "/password", "/logout":

@@ -264,8 +264,77 @@ function field(title, text, secret, account) {
   }
   row.append(copy);
   box.append(row,value);
-  $("fields").append(box);
+  $("fields").querySelector("details").append(box);
 }
+function quickSetup(a) {
+  const box = $("fields");
+  const addresses = a.addresses || [];
+  const address = element("select");
+  if (addresses.length > 1) {
+    const label = element("label","Bridge username");
+    for (const name of addresses) address.add(new Option(name,name));
+    label.append(address);
+    box.append(label);
+  }
+  const scope = element("label","","scope");
+  const management = element("input");
+  management.type = "checkbox";
+  scope.append(management,"Include Bridge management");
+  const tip = element("p","Optional. Allows the integration to manage all Bridge accounts. MCP tools stay off until enabled.");
+  const fallback = element("textarea","","setupCode");
+  fallback.readOnly = true;
+  fallback.hidden = true;
+  fallback.setAttribute("aria-label","Private setup code");
+  const hint = element("p");
+  hint.setAttribute("role","status");
+  function reset() {
+    fallback.hidden = true;
+    fallback.value = "";
+    hint.textContent = "";
+    copy.textContent = "Copy setup code";
+  }
+  const copy = button("Copy setup code","primary wide",async () => {
+    reset();
+    management.disabled = address.disabled = copy.disabled = true;
+    const pending = request("setup-code",{
+      account:a.id, username:address.value || addresses[0], management:management.checked
+    }).then(data => {
+      if (!copy.isConnected || !$("details").open || !data.value) throw Error("Setup cancelled.");
+      return data.value;
+    });
+    try {
+      // Safari requires starting the clipboard operation within the tap gesture.
+      if (navigator.clipboard?.write && window.ClipboardItem) {
+        const blob = pending.then(value => new Blob([value],{type:"text/plain"}));
+        blob.catch(() => {});
+        await navigator.clipboard.write([new ClipboardItem({"text/plain":blob})]);
+      } else {
+        const value = await pending;
+        await navigator.clipboard.writeText(value);
+      }
+      copy.textContent = "Code copied ✓";
+      hint.textContent = "Paste in Proton Mail (Bridge) within 5 minutes. Use once and keep private.";
+    } catch {
+      try {
+        fallback.value = await pending;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+        hint.textContent = "Copy the selected code manually. It expires in 5 minutes.";
+        clearTimeout(secretTimer);
+        secretTimer = setTimeout(() => $("details").close(),60000);
+      } catch (error) { hint.textContent = describe(error); }
+    } finally { management.disabled = address.disabled = copy.disabled = false; }
+  });
+  management.onchange = address.onchange = reset;
+  copy.disabled = !addresses.length;
+  box.append(scope,tip,copy,fallback,hint);
+  const manual = element("details");
+  manual.append(element("summary","Manual setup"));
+  box.append(manual);
+  return manual;
+}
+
 function details(a, logout = false) {
   $("fields").replaceChildren();
   $("title").textContent = logout ? "Sign out?" : "Integration setup";
@@ -282,16 +351,18 @@ function details(a, logout = false) {
       } catch (error) { message("feedback",describe(error)); }
     }));
   } else {
-    message("explain","Use these values in Proton Mail (Bridge). Keep passwords and pairing codes private.");
+    message("explain","Copy one code, then paste it into Proton Mail (Bridge) in Home Assistant.");
+    const manual = quickSetup(a);
+    $("done").className = "text wide";
     field("Host",state.host);
     field("IMAP port","2143");
     field("SMTP port","2525");
     for (const address of a.addresses || []) field("Username",address);
     field("Bridge password","","password",a.id);
     if (state.fingerprint) field("SHA-256",state.fingerprint);
-    else $("fields").append(element("p","Use the matching SHA-256 fingerprints in the add-on log."));
+    else manual.append(element("p","Use the matching SHA-256 fingerprints in the add-on log."));
     field("Pairing code (optional)","","pairing",a.id);
-    $("fields").append(element("p","Pairing allows management of all accounts on this Bridge."));
+    manual.append(element("p","Pairing allows management of all accounts on this Bridge."));
   }
   $("details").showModal();
   $("details").scrollTop = 0;

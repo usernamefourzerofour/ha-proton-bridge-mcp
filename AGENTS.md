@@ -3,7 +3,7 @@
 ## Repository layout
 
 - **Add-on** (`proton_bridge/`, slug `proton_bridge`) builds Proton Mail Bridge
-  from source with the local GPL extension in `ha_control.go` and `ha_panel.go`. The Dockerfile
+  from source with the local GPL extension in `ha_control.go`, `ha_panel.go` and `ha_setup.go`. The Dockerfile
   selects the upstream release with `ARG BRIDGE_VERSION`.
 - **Integration** (`custom_components/proton_mail/`, domain `proton_mail`) uses
   one Home Assistant config entry per Bridge account. It provides the **Proton
@@ -28,7 +28,10 @@
 ## Architecture
 
 Bridge runs in CLI mode inside tmux. The independent panel server binds to loopback on 8097 and is served
-through Supervisor ingress. Never expose sign-in or secrets on the management API. Bridge listens on loopback. On Home Assistant's internal
+through Supervisor ingress. Keep sign-in and setup code issuance behind ingress.
+Management bearer tokens must never grant access to credentials. Only the separate
+single-use setup code may authorize /redeem over pinned HTTPS. Never store setup
+codes in config entries or logs. Bridge listens on loopback. On Home Assistant's internal
 network, `socat` forwards IMAP from port 2143 to 1143 and SMTP from 2525 to 1025.
 The keychain uses `pass` and a GPG key without a passphrase under `/data`.
 

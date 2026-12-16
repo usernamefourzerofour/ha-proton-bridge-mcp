@@ -17,9 +17,6 @@ You need a paid Proton plan and an **amd64** or **aarch64** system.
    verification, follow the Proton link and return to the panel to continue.
    Each pending step expires after three minutes. Hardware-key-only sign-in
    is unsupported.
-4. Choose **Integration setup** on the connected account. Tap **Reveal** and
-   **Copy** to transfer the Bridge password to the integration. Keep your
-   Proton account password out of the integration settings.
 
 The panel stays available if the Bridge process restarts. Wait for it to reconnect
 before signing in again. It retries account status only. If restarts continue,
@@ -43,6 +40,21 @@ For a new installation, install **Proton Mail (Bridge)** through HACS or copy
 directory. Restart Home Assistant, then go to **Settings → Devices & services →
 Add integration → Proton Mail (Bridge)**.
 
+In the Bridge panel, open **Integration setup** on your connected account.
+Select an address if prompted and optionally check **Include Bridge management**.
+Tap **Copy setup code**, then paste it into **Setup code** in Home Assistant and submit.
+If the browser blocks copying, select and copy the displayed code yourself.
+
+The code gives access to your Bridge credentials. Keep it private. It expires
+after five minutes, one use, a Bridge restart or copying a new code for the same
+address. If setup fails, copy a fresh code. Reconfiguration keeps the existing
+sender and pairing unless you change them manually or include a new pairing.
+
+### Manual setup
+
+Choose **Enter settings manually instead** and submit. Expand **Manual setup**
+in the panel. Use the Bridge password here, never your Proton account password.
+
 | Setting | Value |
 |---|---|
 | Host | **Hostname** on the add-on's **Info** tab, such as `1a2b3c4d-proton-bridge` |
@@ -58,10 +70,9 @@ verify the new fingerprint in the add-on log before saving it.
 
 ## Enable optional Bridge management tools
 
-1. Open **Integration setup** and tap **Reveal** next to **Pairing code**.
-2. Copy the full code, including the period, into the pairing field during
-   setup or reconfiguration.
-3. Open **Configure** and enable only the tools you want to expose. The switches
+1. Select **Include Bridge management** before copying the setup code.
+   For manual setup, reveal and copy the full **Pairing code** into the pairing field.
+2. Open **Configure** and enable only the tools you want to expose. The switches
    apply to both MCP and Assist. Reconnect your MCP client if its tool list
    does not refresh.
 

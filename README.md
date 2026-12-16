@@ -9,29 +9,31 @@ Two parts in one repo:
 
 > Unofficial. Bridge needs a paid Proton plan.
 
-## Upgrade to add-on 0.4.1 and integration 0.2.2
+## Upgrade to add-on 0.5.0 and integration 0.3.0
 
-Update the add-on first. Existing 0.3.x installations retain their accounts,
-certificates and pairing. When upgrading from before 0.3.0, open **Reconfigure**
-and copy the fingerprint and credentials from **Integration setup**. Connections
-stop before login if the certificate changes. Verify changes in the add-on log.
-
-For optional Bridge management, reveal the pairing code in **Integration setup** and paste
-the full private code into the pairing field. Keep it as secret as a password.
-Blank retains the saved pairing. Remove saved pairing disconnects the integration
-from management but does not revoke other copies of the key. Protect backups
-with encryption. No LAN port mapping is needed.
+Update the add-on first, update the integration in HACS and restart Home Assistant.
+Existing accounts and pairing are preserved. For installations older than add-on
+0.3.0, use **Reconfigure** with a fresh setup code. If a mail certificate changes,
+verify its fingerprint in the add-on log before reconnecting.
 
 ## Install
 
-1. **Add-on:** Settings → Add-ons → Add-on Store → ⋮ → Repositories → add
-   `https://github.com/usernamefourzerofour/ha-proton-bridge-mcp`. Install **Proton Mail Bridge**,
-   start it, open the **Proton Bridge** panel, sign in and select **Integration setup**.
-2. **Integration:** add this repo to HACS as an *Integration* (or copy
-   `custom_components/proton_mail`), restart, then add **Proton Mail (Bridge)**. Host = the add-on's
-   hostname (Info page), ports 2143/2525, username + Bridge password from **Integration setup**, and SHA-256 as described above.
-3. **MCP:** in the *Model Context Protocol Server* integration, pick the **Proton Mail** API
-   (next to Assist and your other APIs).
+1. In **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, add
+   `https://github.com/usernamefourzerofour/ha-proton-bridge-mcp`. Install and
+   start **Proton Mail Bridge**, then sign in through the sidebar panel.
+2. Add this repository to HACS as an integration, install it and restart Home Assistant.
+3. In the Bridge panel, open **Integration setup** on the connected account.
+   Select an address if prompted. Optionally select **Include Bridge management**
+   for access across all accounts. Tap **Copy setup code**.
+4. Go to **Settings → Devices & services → Add integration → Proton Mail (Bridge)**.
+   Paste the code in **Setup code** and submit. For an existing account, use **Reconfigure**.
+5. In **Model Context Protocol Server**, select the **Proton Mail** API.
+   Enable individual management tools under **Configure** if needed.
+
+Keep the code private. It works once for five minutes and lets Home Assistant
+retrieve the Bridge credentials over pinned HTTPS. Copy a new code for each retry.
+No LAN port mapping is needed. See [manual setup](proton_bridge/DOCS.md#manual-setup)
+for older add-ons or custom settings.
 
 ## Tools
 

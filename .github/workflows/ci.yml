@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - run: cd proton_bridge && go test ha_setup.go ha_setup_test.go
       - name: Build the amd64 add-on
         run: |
           set -euo pipefail

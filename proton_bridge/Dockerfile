@@ -10,7 +10,7 @@ RUN apt-get update \
 WORKDIR /src
 COPY panel_server.go panel.html panel.js panel.css /tmp/
 RUN cd /tmp && CGO_ENABLED=0 go build -o /panel-server panel_server.go
-COPY ha_control.go ha_panel.go /tmp/
+COPY ha_control.go ha_panel.go ha_setup.go /tmp/
 RUN git clone --depth 1 --branch "v${BRIDGE_VERSION}" \
       https://github.com/ProtonMail/proton-bridge.git . \
  && cp /tmp/ha_*.go internal/frontend/cli/ \

@@ -58,3 +58,11 @@ dialog::backdrop{background:#0d0b26a6}
 .value{display:block;overflow-wrap:anywhere;user-select:all;font:14px/1.5 ui-monospace,monospace;color:var(--muted)}
 #verify{display:block;padding:12px 0}
 @media(max-width:360px){.hero{padding-left:14px}.art{right:-28px}h1{font-size:19px}}
+.scope,summary{display:flex;align-items:center;min-height:48px;cursor:pointer;gap:10px;font-weight:600}
+.scope input{width:21px;height:21px;margin:0;accent-color:#6146df}
+summary{justify-content:space-between;color:var(--violet);font-size:15px}
+summary::after{content:"＋"}
+details[open] summary::after{content:"−"}
+details{margin-top:16px;border-top:1px solid var(--line)}
+dialog select,.setupCode{font:inherit;font-size:16px;display:block;width:100%;margin:8px 0;padding:10px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.setupCode{height:104px;overflow-wrap:anywhere}

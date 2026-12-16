@@ -50,9 +50,9 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
             vol.Required(CONF_USERNAME, default=defaults.get(CONF_USERNAME, "")): str,
             vol.Required(CONF_PASSWORD): _PASSWORD,
+            vol.Required(CONF_PIN, default=defaults.get(CONF_PIN, "")): str,
             vol.Optional(CONF_PAIRING): _PASSWORD,
             vol.Optional("clear_pairing", default=False): bool,
-            vol.Required(CONF_PIN, default=defaults.get(CONF_PIN, "")): str,
             vol.Optional(CONF_FROM_ADDRESS, default=defaults.get(CONF_FROM_ADDRESS, "")): str,
         }
     )
@@ -93,49 +93,59 @@ class ProtonMailConfigFlow(ConfigFlow, domain=DOMAIN):
             return "cannot_connect"
         return None
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            if (error := await self._async_check(user_input)) is None:
-                username = user_input[CONF_USERNAME].strip()
-                await self.async_set_unique_id(username.casefold())
-                self._abort_if_unique_id_configured()
-                return self.async_create_entry(
-                    title=username,
-                    data={
-                        **user_input,
-                        CONF_USERNAME: username,
-                        CONF_HOST: user_input[CONF_HOST].strip(),
-                    },
-                )
-            errors["base"] = error
-        return self.async_show_form(
-            step_id="user", data_schema=_schema(user_input or {}), errors=errors
-        )
+    async def async_step_user(self, user_input=None) -> ConfigFlowResult:
+        return await self._setup_form("user", user_input)
 
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        entry = self._get_reconfigure_entry()
-        errors: dict[str, str] = {}
+    async def async_step_reconfigure(self, user_input=None) -> ConfigFlowResult:
+        return await self._setup_form("reconfigure", user_input)
+
+    async def async_step_manual(self, user_input=None) -> ConfigFlowResult:
+        return await self._setup_form("manual", user_input)
+
+    async def _setup_form(self, step, user_input):
+        entry = self._get_reconfigure_entry() if self.source == "reconfigure" else None
+        manual = step == "manual"
+        errors = {}
+        defaults = dict(entry.data) if entry else {}
         if user_input is not None:
-            if (error := await self._async_check(user_input)) is None:
-                await self.async_set_unique_id(user_input[CONF_USERNAME].strip().casefold())
-                self._abort_if_unique_id_mismatch()
-                return self.async_update_reload_and_abort(
-                    entry,
-                    data_updates={
-                        **user_input,
-                        CONF_USERNAME: user_input[CONF_USERNAME].strip(),
-                        CONF_HOST: user_input[CONF_HOST].strip(),
-                    },
-                )
-            errors["base"] = error
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=_schema(user_input or dict(entry.data)),
-            errors=errors,
+            if not manual and user_input.get("manual_setup"):
+                return await self.async_step_manual()
+            if manual:
+                data = dict(user_input)
+                defaults = data
+            else:
+                try:
+                    data = await self.hass.async_add_executor_job(
+                        control.redeem, user_input.get("setup_code", "")
+                    )
+                except mail.MailError:
+                    errors["base"] = "invalid_setup_code"
+            if not errors:
+                username = data[CONF_USERNAME].strip()
+                if entry and username.casefold() != entry.unique_id:
+                    return self.async_abort(reason="unique_id_mismatch")
+                if error := await self._async_check(data):
+                    errors["base"] = error
+                else:
+                    await self.async_set_unique_id(username.casefold())
+                    data[CONF_USERNAME] = username
+                    data[CONF_HOST] = data[CONF_HOST].strip()
+                    if entry:
+                        self._abort_if_unique_id_mismatch()
+                        return self.async_update_reload_and_abort(entry, data_updates=data)
+                    self._abort_if_unique_id_configured()
+                    return self.async_create_entry(title=username, data=data)
+        schema = (
+            _schema(defaults)
+            if manual
+            else vol.Schema(
+                {
+                    vol.Optional("setup_code"): _PASSWORD,
+                    vol.Optional("manual_setup", default=False): bool,
+                }
+            )
         )
+        return self.async_show_form(step_id=step, data_schema=schema, errors=errors)
 
     @staticmethod
     @callback
