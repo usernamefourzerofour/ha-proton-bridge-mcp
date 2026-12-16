@@ -27,7 +27,7 @@
 
 ## Architecture
 
-Bridge runs in CLI mode inside tmux. The embedded panel binds to loopback and is served
+Bridge runs in CLI mode inside tmux. The independent panel server binds to loopback on 8097 and is served
 through Supervisor ingress. Never expose sign-in or secrets on the management API. Bridge listens on loopback. On Home Assistant's internal
 network, `socat` forwards IMAP from port 2143 to 1143 and SMTP from 2525 to 1025.
 The keychain uses `pass` and a GPG key without a passphrase under `/data`.

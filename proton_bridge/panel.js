@@ -2,6 +2,9 @@
 const $ = id => document.getElementById(id);
 let state, ticket = "", expiry, pollTimer, secretTimer, busy = false;
 
+let retryTimer, failures = 0, refreshing = false, recovering = false;
+class Disconnected extends Error {}
+
 function message(id, text = "") {
   $(id).textContent = text;
   $(id).hidden = !text;
@@ -19,13 +22,25 @@ function button(text, cls, handler) {
   return node;
 }
 async function request(path, data = {}) {
-  const response = await fetch("./" + path, {
-    method: "POST", cache: "no-store", redirect: "error",
-    headers: {"Content-Type":"application/json","X-Bridge-Panel":"1"},
-    body: JSON.stringify(data)
-  });
-  if (!response.ok) throw Error("Bridge is unavailable. Refresh to try again.");
-  const result = await response.json();
+  let result;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), path === "status" ? 8000 : 125000);
+  try {
+    const response = await fetch("./" + path, {
+      signal: abort.signal,
+      method: "POST", cache: "no-store", redirect: "error",
+      headers: {"Content-Type":"application/json","X-Bridge-Panel":"1"},
+      body: JSON.stringify(data)
+    });
+    if (!response.ok) throw Error();
+    result = await response.json();
+  } catch {
+    const error = new Disconnected("Bridge connection interrupted.");
+    if (!["status","cancel","login"].includes(path) && !recovering) {
+      setTimeout(() => refresh(), 0);
+    }
+    throw error;
+  } finally { clearTimeout(timer); }
   if (result.error) throw Error(result.error);
   return result;
 }
@@ -92,7 +107,7 @@ function challenge(data) {
 }
 $("signin").onsubmit = async event => {
   event.preventDefault();
-  if (busy) return;
+  if (busy || recovering || refreshing) return;
   busy = true;
   clearTimeout(expiry);
   message("authError");
@@ -113,11 +128,17 @@ $("signin").onsubmit = async event => {
       await refresh();
     }
   } catch (error) {
-    signIn(true, username);
-    message("authError",describe(error));
+    if (error instanceof Disconnected) {
+      signIn(false);
+      await refresh();
+    } else {
+      signIn(true, username);
+      message("authError",describe(error));
+    }
   } finally {
     busy = false;
-    for (const id of ["cancel","submit","refresh","settingsTab"]) $(id).disabled = false;
+    for (const id of ["cancel","submit","refresh"]) $(id).disabled = false;
+    $("settingsTab").disabled = recovering;
   }
 };
 $("show").onclick = () => {
@@ -127,7 +148,7 @@ $("show").onclick = () => {
 };
 $("cancel").onclick = () => signIn(!state.accounts.length);
 function start(name = "") {
-  if (busy) return;
+  if (busy || recovering || refreshing) return;
   signIn(true, name);
   $("signin").scrollIntoView({block:"start"});
   $(name ? "password" : "username").focus();
@@ -138,11 +159,17 @@ $("settingsTab").onclick = () => selectTab(true);
 $("refresh").onclick = () => refresh(true);
 
 async function refresh(keep = false) {
+  if (refreshing) return;
+  refreshing = true;
+  clearTimeout(retryTimer);
   $("refresh").disabled = true;
   message("notice");
   try {
     const data = await request("status");
-    const preserve = keep && state && !$("signin").hidden;
+    const preserve = !recovering && keep && state && !$("signin").hidden;
+    recovering = false;
+    failures = 0;
+    $("accountsTab").disabled = false;
     state = data;
     const count = data.accounts.filter(a => a.state === "Connected").length;
     $("dot").className = "ok";
@@ -168,12 +195,30 @@ async function refresh(keep = false) {
     }
     if (!preserve) signIn(!data.accounts.length);
   } catch (error) {
+    recovering = true;
+    clearTimeout(pollTimer);
+    $("details").close();
+    signIn(false);
+    state = null;
+    $("accounts").hidden = false;
+    $("settings").hidden = true;
+    $("accountsTab").setAttribute("aria-pressed","true");
+    $("settingsTab").setAttribute("aria-pressed","false");
+    $("settingsTab").disabled = $("accountsTab").disabled = true;
+    $("list").replaceChildren();
+    $("add").hidden = true;
     $("dot").className = "";
-    $("service").textContent = "Unavailable";
-    $("summary").textContent = "Check Bridge";
-    $("settingsTab").disabled = true;
-    message("notice", describe(error));
-  } finally { $("refresh").disabled = false; }
+    $("service").textContent = "Reconnecting";
+    $("summary").textContent = "Waiting for Bridge";
+    $("version").textContent = "";
+    const delay = Math.min(15, 2 ** Math.min(++failures,4));
+    const help = failures >= 5 ? " Check the add-on log if this continues." : "";
+    message("notice", "Checking account status again in " + delay + " seconds." + help);
+    if (!document.hidden) retryTimer = setTimeout(() => refresh(), delay * 1000);
+  } finally {
+    refreshing = false;
+    $("refresh").disabled = false;
+  }
 }
 
 function field(title, text, secret, account) {
@@ -262,7 +307,9 @@ document.addEventListener("visibilitychange",() => {
     $("password").type = "password";
     $("show").textContent = "Show";
     clearTimeout(pollTimer);
-  } else if (!$("settings").hidden) checkStatus(false);
+    clearTimeout(retryTimer);
+  } else if (recovering) refresh();
+  else if (!$("settings").hidden) checkStatus(false);
 });
 $("visible").onchange = async () => {
   const input = $("visible");

@@ -20,18 +20,29 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build --platform linux/amd64 -t proton-bridge-ci proton_bridge
       - run: docker run --rm --entrypoint bash proton-bridge-ci -ec 'command -v socat openssl tmux && ! ldd /usr/local/bin/bridge | grep "not found"'
-      - name: Verify the embedded panel starts without an account
+      - name: Check the panel and status API across a Bridge restart
         run: |
           set -eu
           docker run -d --name bridge-panel --tmpfs /data:mode=0700 proton-bridge-ci
           trap 'docker rm -f bridge-panel >/dev/null' EXIT
-          for i in {1..45}; do
-            if docker exec bridge-panel bash -c '
-              exec 3<>/dev/tcp/127.0.0.1/8098
-              printf "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3
-              grep -q "Sign in to Proton" <&3
-            ' 2>/dev/null; then exit 0; fi
-            sleep 2
-          done
-          docker logs --tail 20 bridge-panel
-          exit 1
+          wait_for_status() {
+            for i in {1..45}; do
+              if docker exec bridge-panel bash -c '
+                exec 3<>/dev/tcp/127.0.0.1/8097
+                printf "POST /status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nX-Bridge-Panel: 1\r\nContent-Length: 2\r\n\r\n{}" >&3
+                grep -q "accounts" <&3
+              ' 2>/dev/null; then return 0; fi
+              sleep 2
+            done
+            docker logs --tail 20 bridge-panel
+            return 1
+          }
+          wait_for_status
+          docker exec bridge-panel tmux kill-session -t bridge
+          docker exec bridge-panel bash -c '
+            exec 3<>/dev/tcp/127.0.0.1/8097
+            printf "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3
+            grep -q "Sign in to Proton" <&3
+          '
+          sleep 3
+          wait_for_status

@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -24,8 +23,10 @@ import (
 	"github.com/ProtonMail/proton-bridge/v3/internal/vault"
 )
 
-//go:embed panel.html panel.css panel.js
-var panelFiles embed.FS
+// Emit fixed event labels only. Never copy CLI output or user data to the log.
+func panelEvent(event string) {
+	_ = os.WriteFile("/run/bridge-panel-event", []byte(event+"\n"), 0600)
+}
 
 type panelInput struct {
 	Username, Password, Code, Mailbox, Ticket, Account string
@@ -125,6 +126,7 @@ func (p *panelLogin) login(ctx context.Context, username, password string, verif
 		if err != nil {
 			return p.verification(err, username, password)
 		}
+		panelEvent("login completed")
 		return haResult{"ok": true}
 	}
 	if totp || mailbox {
@@ -166,25 +168,6 @@ func (f *frontendCLI) startPanel(control http.Handler, token, pairing string) {
 	login := &panelLogin{f: f, steps: make(map[string]loginStep)}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
-		if r.Method == "GET" {
-			name := ""
-			switch r.URL.Path {
-			case "/":
-				name = "panel.html"
-			case "/panel.css", "/panel.js":
-				name = r.URL.Path[1:]
-			default:
-				http.NotFound(w, r)
-				return
-			}
-			content, _ := panelFiles.ReadFile(name)
-			w.Header().Set("Content-Type", map[string]string{"panel.html": "text/html; charset=utf-8", "panel.css": "text/css", "panel.js": "text/javascript"}[name])
-			_, _ = w.Write(content)
-			return
-		}
 		if r.Method != "POST" || r.Header.Get("X-Bridge-Panel") != "1" || r.Header.Get("Content-Type") != "application/json" {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -232,7 +215,9 @@ func (f *frontendCLI) startPanel(control http.Handler, token, pairing string) {
 	})
 	server := &http.Server{Addr: "127.0.0.1:8098", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 30 * time.Second}
 	go func() {
+		panelEvent("panel API starting")
 		if err := server.ListenAndServe(); err != nil {
+			panelEvent("panel API failed")
 			log.Error("HA panel unavailable")
 		}
 	}()

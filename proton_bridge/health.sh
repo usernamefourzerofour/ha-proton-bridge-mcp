@@ -6,6 +6,7 @@ probe() {
     openssl x509 -noout -fingerprint -sha256
 }
 tmux has-session -t bridge
+timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8097'
 timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/8098'
 probe 2143 imap
 probe 2525 smtp

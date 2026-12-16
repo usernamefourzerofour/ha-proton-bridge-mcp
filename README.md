@@ -9,7 +9,7 @@ Two parts in one repo:
 
 > Unofficial. Bridge needs a paid Proton plan.
 
-## Upgrade to add-on 0.4.0 and integration 0.2.2
+## Upgrade to add-on 0.4.1 and integration 0.2.2
 
 Update the add-on first. Existing 0.3.x installations retain their accounts,
 certificates and pairing. When upgrading from before 0.3.0, open **Reconfigure**

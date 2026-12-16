@@ -21,6 +21,10 @@ You need a paid Proton plan and an **amd64** or **aarch64** system.
    **Copy** to transfer the Bridge password to the integration. Keep your
    Proton account password out of the integration settings.
 
+The panel stays available if the Bridge process restarts. Wait for it to reconnect
+before signing in again. It retries account status only. If restarts continue,
+check the add-on log for exit codes, uptime and the container OOM kill count.
+
 Closing the panel leaves Bridge running. Revealed secrets disappear when the
 dialog closes or the page goes into the background. The dialog closes one
 minute after the last reveal. Treat copied credentials as sensitive.
