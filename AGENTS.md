@@ -19,7 +19,8 @@
 - Keep the default mail permissions limited to reading and drafting. Require
   `allow_send` for `send_email` and `allow_modify` for `mark_read` and
   `move_message`. Never enable these permissions by default.
-- Require a verified Home Assistant administrator for every tool through
+- Require a verified Home Assistant administrator, or a user the owner chose under
+  Configure (`may_use`, no one by default), for every tool through
   `_admin_error`. Reject calls without a user ID.
 - Check exposure and permissions both when listing tools and when executing
   them. MCP and Assist share 16 exposure switches. The five management tools

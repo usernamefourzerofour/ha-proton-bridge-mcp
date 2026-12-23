@@ -13,6 +13,7 @@ CONF_ALLOW_SEND = "allow_send"
 CONF_ALLOW_MODIFY = "allow_modify"
 CONF_INSTRUCTIONS = "instructions"
 CONF_ALLOW_AGENT_EDIT = "allow_agent_edit"
+CONF_USERS = "users"
 CONF_RESTORE_PREVIOUS = "restore_previous"
 
 # The add-on relays Bridge on these ports on Home Assistant's internal network.

@@ -10,13 +10,17 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 
 from . import control, mail
-from .agent_instructions import MAX_INSTRUCTIONS_LENGTH, async_get_instructions
+from .agent_instructions import MAX_INSTRUCTIONS_LENGTH, async_get_instructions, async_user_options
 from .const import (
     ALL_TOOLS,
     CONF_ALLOW_AGENT_EDIT,
@@ -29,6 +33,7 @@ from .const import (
     CONF_PIN,
     CONF_RESTORE_PREVIOUS,
     CONF_SMTP_PORT,
+    CONF_USERS,
     DEFAULT_IMAP_PORT,
     DEFAULT_SMTP_PORT,
     DEFAULT_TOOLS,
@@ -169,6 +174,7 @@ class ProtonMailOptionsFlow(OptionsFlow):
                     await instructions.async_set_allow_agent_edit(
                         bool(user_input.get(CONF_ALLOW_AGENT_EDIT))
                     )
+                await instructions.async_set_users(user_input.get(CONF_USERS, []))
             except ValueError:
                 errors["base"] = "instructions_invalid"
             else:
@@ -186,7 +192,17 @@ class ProtonMailOptionsFlow(OptionsFlow):
                 )
 
         options = self.config_entry.options
+        users = await async_user_options(self.hass)
         schema: dict[Any, Any] = {
+            vol.Optional(
+                CONF_USERS, default=[u for u in instructions.users if u in users]
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=[SelectOptionDict(value=u, label=name) for u, name in users.items()],
+                    multiple=True,
+                    mode=SelectSelectorMode.LIST,
+                )
+            ),
             vol.Optional(CONF_ALLOW_SEND, default=options.get(CONF_ALLOW_SEND, False)): bool,
             vol.Optional(CONF_ALLOW_MODIFY, default=options.get(CONF_ALLOW_MODIFY, False)): bool,
             vol.Optional(

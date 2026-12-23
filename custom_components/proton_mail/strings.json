@@ -58,6 +58,7 @@
         "title": "Proton Mail for AI agents",
         "description": "Choose tools for MCP and Assist. Permissions still apply. The five Bridge tools require pairing and affect the entire Bridge. Instructions apply to all accounts (up to {max_length} characters). Last edited by {last_changed_by}.",
         "data": {
+          "users": "Users who can use the tools",
           "allow_send": "Allow sending mail",
           "allow_modify": "Allow marking as read and moving mail",
           "instructions": "Standing instructions for AI agents",
@@ -81,6 +82,7 @@
           "expose_check_updates": "Expose tool · Check for updates"
         },
         "data_description": {
+          "users": "Administrators always can. Choose the AI agent's own user here. To change it later, open these options again; no restart is needed. Shared by all accounts.",
           "allow_send": "Off: agents can only create drafts that you send yourself.",
           "allow_agent_edit": "Off by default. Mails come from other people and could try to steer an agent."
         }

@@ -104,9 +104,10 @@ def _option(hass: HomeAssistant, key: str) -> bool:
 async def _admin_error(hass: HomeAssistant, llm_context: llm.LLMContext) -> Any | None:
     user_id = llm_context.context.user_id if llm_context.context else None
     user = await hass.auth.async_get_user(user_id) if user_id else None
-    if user is None or not user.is_active or not user.is_admin:
+    if not (await async_get_instructions(hass)).may_use(user):
         return _result(
-            {"error": "Only Home Assistant administrators can use Proton Mail."}, error=True
+            {"error": "Only administrators and users chosen under Configure can use Proton Mail."},
+            error=True,
         )
     if not _entries(hass):
         return _result({"error": "No active account."}, error=True)

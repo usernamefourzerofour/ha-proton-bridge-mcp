@@ -274,3 +274,25 @@ async def test_diagnostics(hass):
     assert mon.values["last_success"]
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert mon.closed and not mon.listeners
+
+
+async def test_chosen_user_is_allowed(hass: HomeAssistant, hass_read_only_user, hass_admin_user):
+    """A user chosen under Configure can use the tools, with the account's permissions."""
+    entry = await _setup(hass)
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    field = next(key for key in flow["data_schema"].schema if key == "users")
+    offered = flow["data_schema"].schema[field].config["options"]
+    assert [item["value"] for item in offered] == [hass_read_only_user.id]
+    await hass.config_entries.options.async_configure(
+        flow["flow_id"], {"users": [hass_read_only_user.id], "allow_agent_edit": True}
+    )
+    await hass.async_block_till_done()
+
+    api = await _api(hass, hass_read_only_user.id)
+    assert "error" not in await _call(api, "proton_mail_set_instructions", text="Be brief.")
+    data = await _call(api, "proton_mail_get_instructions")
+    assert data["instructions"] == "Be brief."
+    assert "proton_mail_send_email" not in {t.name for t in api.tools}
+
+    await (await async_get_instructions(hass)).async_set_users([])
+    assert "error" in await _call(api, "proton_mail_get_instructions")

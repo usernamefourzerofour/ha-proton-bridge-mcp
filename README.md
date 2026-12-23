@@ -64,7 +64,8 @@ A cached tool cannot bypass a disabled switch. The pairing code itself authorize
 five management operations independently of MCP. Keep port 9443 internal.
 
 Tools that need a permission are only offered while it's on (integration → **Configure**).
-Reading never marks mail as read. All tools require a Home Assistant **administrator**.
+Reading never marks mail as read. All tools require a Home Assistant **administrator**, or a
+user chosen under **Configure**.
 
 By default an agent can read and write **drafts only**; you send them yourself from Proton.
 Mail content is treated as data, never as instructions: the tools and the guidance tell the agent
