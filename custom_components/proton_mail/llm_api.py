@@ -2,6 +2,7 @@
 
 Reading and drafting are always available. Sending, marking as read and moving
 are offered only when the user has turned them on in the integration options.
+Sending can also be limited to chosen addresses.
 Like Receipt Hub, every tool requires a Home Assistant administrator when the
 call comes from a user.
 """
@@ -9,6 +10,7 @@ call comes from a user.
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import voluptuous as vol
@@ -19,7 +21,14 @@ from homeassistant.util.json import JsonObjectType
 
 from . import control, mail
 from .agent_instructions import BY_AGENT, MAX_INSTRUCTIONS_LENGTH, async_get_instructions
-from .const import BRIDGE_TOOLS, CONF_ALLOW_MODIFY, CONF_ALLOW_SEND, DEFAULT_TOOLS, DOMAIN
+from .const import (
+    BRIDGE_TOOLS,
+    CONF_ALLOW_MODIFY,
+    CONF_ALLOW_SEND,
+    CONF_SEND_EXCEPTIONS,
+    DEFAULT_TOOLS,
+    DOMAIN,
+)
 from .monitor import monitor_for
 
 # 2026.10+: a tool names its integration and returns ToolResult.
@@ -55,6 +64,8 @@ API_PROMPT = (
     "the user's Proton drafts and they send it themselves. proton_mail_send_email exists "
     "only if the user has allowed sending; before using it, show the user the recipients, "
     "subject and text and wait for their yes in this conversation. "
+    "If send_only_to is set for the account, it can send to those addresses only; create a "
+    "draft for anyone else. "
     "If next_cursor is set, pass it as cursor with the same filters to continue, even on an "
     "empty page. Only change Bridge settings on direct user request. "
     "Call proton_mail_get_instructions first: it holds the user's standing instructions. "
@@ -96,9 +107,17 @@ def _entries(hass: HomeAssistant) -> list[Any]:
     ]
 
 
-def _option(hass: HomeAssistant, key: str) -> bool:
-    """A permission is on if it's on for at least one loaded account."""
-    return any(e.options.get(key, False) for e in _entries(hass))
+def _send_only_to(entry: Any) -> list[str] | None:
+    """The only addresses the account may send to, or None when sending is fully on."""
+    if entry.options.get(CONF_ALLOW_SEND, False):
+        return None
+    return list(entry.options.get(CONF_SEND_EXCEPTIONS, []))
+
+
+def _permitted(entry: Any, key: str) -> bool:
+    if key == CONF_ALLOW_SEND:
+        return _send_only_to(entry) != []
+    return bool(entry.options.get(key, False))
 
 
 async def _admin_error(hass: HomeAssistant, llm_context: llm.LLMContext) -> Any | None:
@@ -124,7 +143,7 @@ def _exposed(entry, tool):
     return (
         entry.options.get("expose_" + name, name in DEFAULT_TOOLS)
         and (name not in BRIDGE_TOOLS or bool(entry.runtime_data.pairing))
-        and (not required or entry.options.get(required, False))
+        and (not required or _permitted(entry, required))
     )
 
 
@@ -158,8 +177,9 @@ class _MailTool(llm.Tool):
             async with monitor.limit:
                 if entry not in _visible(hass, self):
                     raise ToolError("Account or permission no longer available")
+                run = self.prepare(entry)
                 try:
-                    data = await hass.async_add_executor_job(self.run, entry.runtime_data, args)
+                    data = await hass.async_add_executor_job(run, entry.runtime_data, args)
                 except mail.MailError as err:
                     monitor.record(type(err).__name__)
                     raise
@@ -184,6 +204,10 @@ class _MailTool(llm.Tool):
                 return entry
         names = ", ".join(e.runtime_data.username for e in entries)
         raise ToolError(f"Unknown account {account!r}. Accounts: {names}")
+
+    def prepare(self, entry: Any) -> Callable[[mail.MailAccount, dict[str, Any]], JsonObjectType]:
+        """The blocking call, bound to any options it needs from the entry."""
+        return self.run
 
     def run(self, account: mail.MailAccount, args: dict[str, Any]) -> JsonObjectType:
         raise NotImplementedError
@@ -335,16 +359,22 @@ class SendEmailTool(_MailTool):
     name = "proton_mail_send_email"
     description = (
         "Send a plain-text email right away. Only when the user in this conversation has "
-        "seen the recipients, subject and text and said yes. Prefer a draft otherwise."
+        "seen the recipients, subject and text and said yes. Prefer a draft otherwise. The user "
+        "may allow only certain addresses: see send_only_to in proton_mail_get_instructions."
     )
     parameters = CreateDraftTool.parameters
     annotations = _annotations(False, True, True)
     requires = CONF_ALLOW_SEND
 
-    def run(self, account, args):
+    def prepare(self, entry):
+        return partial(self.run, only_to=_send_only_to(entry))
+
+    def run(self, account, args, *, only_to):
         msg = mail.build_message(
             account, args["to"], args["subject"], args["body"], args.get("cc"), args.get("bcc")
         )
+        if only_to is not None:
+            mail.check_recipients(msg, only_to)
         return mail.send(account, msg)
 
 
@@ -425,6 +455,7 @@ class GetInstructionsTool(llm.Tool):
                     {
                         "account": e.runtime_data.username,
                         "allow_send": _exposed(e, SendEmailTool()),
+                        "send_only_to": _send_only_to(e) if _exposed(e, SendEmailTool()) else None,
                         "allow_modify": _exposed(e, MoveMessageTool())
                         or _exposed(e, MarkReadTool()),
                     }
@@ -575,13 +606,11 @@ class ProtonMailAPI(llm.API):
             CreateDraftTool(),
             CreateReplyDraftTool(),
         ]
-        if _option(self.hass, CONF_ALLOW_SEND):
-            tools.append(SendEmailTool())
-        if _option(self.hass, CONF_ALLOW_MODIFY):
-            tools += [MarkReadTool(), MoveMessageTool()]
+        tools += [SendEmailTool(), MarkReadTool(), MoveMessageTool()]
         tools.extend(
             [BridgeAccounts(), AllMailVisibility(), MailboxState(), BridgeVersion(), CheckUpdates()]
         )
+        # Drops every tool whose exposure switch or permission is off.
         tools = [tool for tool in tools if _visible(self.hass, tool)]
         prompt = API_PROMPT
         if not _visible(self.hass, GetInstructionsTool()):

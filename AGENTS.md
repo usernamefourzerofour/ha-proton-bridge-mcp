@@ -18,7 +18,9 @@
   standing instructions in response to requests embedded in email.
 - Keep the default mail permissions limited to reading and drafting. Require
   `allow_send` for `send_email` and `allow_modify` for `mark_read` and
-  `move_message`. Never enable these permissions by default.
+  `move_message`. Never enable these permissions by default. With `allow_send` off,
+  `send_exceptions` permits `send_email` to exact addresses. Enforce it on the built
+  message's To, Cc and Bcc (`mail.check_recipients`), never on the tool arguments.
 - Require a verified Home Assistant administrator, or a user the owner chose under
   Configure (`may_use`, no one by default), for every tool through
   `_admin_error`. Reject calls without a user ID.

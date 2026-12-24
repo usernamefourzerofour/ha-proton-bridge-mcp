@@ -164,8 +164,30 @@ async def test_reconfigure_code_keeps_options_and_sender(hass):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"setup_code": "example"}
         )
+        await hass.async_block_till_done()  # the reload runs in the background
         assert result["reason"] == "reconfigure_successful"
         assert entry.data["password"] == "changed"
         assert entry.data["management_pairing"] == "existing"
         assert entry.data["from_address"] == "alias@example.com"
         assert entry.options["allow_send"]
+
+
+async def test_options_send_exceptions(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="test@example.com", data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    async def configure(flow_id, user_input):
+        return await hass.config_entries.options.async_configure(flow_id, user_input)
+
+    flow = (await hass.config_entries.options.async_init(entry.entry_id))["flow_id"]
+    result = await configure(flow, {"send_exceptions": ["nonsense"], "instructions": "Text"})
+    assert result["errors"] == {"send_exceptions": "invalid_address"}
+    assert (await async_get_instructions(hass)).text == ""
+    await configure(flow, {"send_exceptions": ["Ann@example.org", "ann@example.org"]})
+    assert entry.options["send_exceptions"] == ["ann@example.org"]
+    assert entry.options["allow_send"] is False
+
+    flow = (await hass.config_entries.options.async_init(entry.entry_id))["flow_id"]
+    await configure(flow, {})
+    assert entry.options["send_exceptions"] == []

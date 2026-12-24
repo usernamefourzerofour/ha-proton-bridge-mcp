@@ -296,3 +296,30 @@ async def test_chosen_user_is_allowed(hass: HomeAssistant, hass_read_only_user, 
 
     await (await async_get_instructions(hass)).async_set_users([])
     assert "error" in await _call(api, "proton_mail_get_instructions")
+
+
+async def test_send_exceptions(hass: HomeAssistant, hass_admin_user):
+    entry = await _setup(hass, send_exceptions=["ann@example.org"])
+    api = await _api(hass, hass_admin_user.id)
+    info = await _call(api, "proton_mail_get_instructions")
+    assert info["account_permissions"][0]["send_only_to"] == ["ann@example.org"]
+    mail_args = {"subject": "Hello", "body": "Text"}
+    with patch.object(mail, "send", return_value={"status": "sent"}) as sent:
+        data = await _call(api, "proton_mail_send_email", to=["Ann@example.org"], **mail_args)
+        assert data == {"status": "sent"}
+        sent.reset_mock()
+        for extra in ({}, {"cc": ["eve@example.net"]}, {"bcc": ["eve@example.net"]}):
+            to = ["ann@example.org"] if extra else ["eve@example.net"]
+            data = await _call(api, "proton_mail_send_email", to=to, **extra, **mail_args)
+            assert "eve@example.net" in data["error"]
+        # Removing the address applies at once, also to an already listed tool.
+        hass.config_entries.async_update_entry(entry, options={"send_exceptions": []})
+        data = await _call(api, "proton_mail_send_email", to=["ann@example.org"], **mail_args)
+        assert "error" in data
+        sent.assert_not_called()
+        # The global switch allows anyone.
+        hass.config_entries.async_update_entry(
+            entry, options={"allow_send": True, "send_exceptions": ["ann@example.org"]}
+        )
+        data = await _call(api, "proton_mail_send_email", to=["eve@example.net"], **mail_args)
+        assert data == {"status": "sent"}

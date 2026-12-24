@@ -277,3 +277,40 @@ def test_pin_checked_before_login():
         with pytest.raises(mail.CertificateError), mail.smtp(ACCOUNT):
             pass
         server.login.assert_not_called()
+
+
+def test_check_recipients_covers_all_headers() -> None:
+    allowed = ["ann@example.org", "bob@example.org"]
+
+    def check(to, cc=None, bcc=None):
+        mail.check_recipients(mail.build_message(ACCOUNT, to, "S", "B", cc, bcc), allowed)
+
+    check(["Ann <ANN@example.org>"], ["bob@example.org"], ["ann@example.org"])
+    for args in (
+        (["eve@example.net"],),
+        (["ann@example.org", "eve@example.net"],),
+        (["ann@example.org"], ["eve@example.net"]),
+        (["ann@example.org"], None, ["eve@example.net"]),
+        (["ann@example.org, eve@example.net"],),  # two addresses in one argument
+        (['"ann@example.org" <eve@example.net>'],),  # allowed address as display name
+        (["ann@example.org <eve@example.net>"],),
+        (["ann@example.org.example.net"],),
+        (["ann+x@example.org"],),
+        (["friends: ann@example.org, eve@example.net;"],),
+        (["ann"],),
+    ):
+        with pytest.raises(mail.MailError):
+            check(*args)
+
+
+def test_normalize_address() -> None:
+    assert mail.normalize_address(" Ann@Example.org ") == "ann@example.org"
+    for bad in (
+        "",
+        "ann",
+        "@example.org",
+        "Ann <ann@example.org>",
+        "a@b.dk, c@d.dk",
+        "\u212aim@b.dk",
+    ):
+        assert mail.normalize_address(bad) is None

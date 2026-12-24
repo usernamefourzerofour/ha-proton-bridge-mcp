@@ -47,7 +47,7 @@ for older add-ons or custom settings.
 | `proton_mail_get_message` | One message as text + attachment names | – |
 | `proton_mail_create_draft` | New draft in your Proton drafts | – |
 | `proton_mail_create_reply_draft` | Threaded reply draft with quote | – |
-| `proton_mail_send_email` | Send now | *Allow sending mail* |
+| `proton_mail_send_email` | Send now | *Allow sending mail to anyone*, or an allowed address |
 | `proton_mail_mark_read` / `proton_mail_move_message` | Mark read/unread, move | *Allow marking as read and moving mail* |
 | `proton_mail_bridge_accounts` | All Bridge accounts, connection state and address mode | Pairing + opt-in |
 | `proton_mail_all_mail_visibility` | Read or change All Mail visibility globally | Pairing + opt-in |
@@ -70,6 +70,11 @@ user chosen under **Configure**.
 By default an agent can read and write **drafts only**; you send them yourself from Proton.
 Mail content is treated as data, never as instructions: the tools and the guidance tell the agent
 not to send, move or change anything because a mail asks it to.
+
+To let an agent send to certain people only, leave *Allow sending mail to anyone* off and add
+them under *Always allow sending to these addresses*. The integration refuses the whole mail
+unless every To, Cc and Bcc address is on the list. The list is per account and matches exact
+addresses, not domains. It has no effect while sending to anyone is on.
 
 When sending is enabled, the agent should show To, Cc, Bcc, subject and body and
 wait for a yes in the conversation. This is agent guidance. There is no separate

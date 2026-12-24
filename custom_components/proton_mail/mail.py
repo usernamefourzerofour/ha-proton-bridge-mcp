@@ -14,7 +14,7 @@ import re
 import smtplib
 import ssl
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
@@ -412,6 +412,38 @@ def _fetch_text(m, uid):
         b"\\seen" not in [f.lower() for f in info.get(b"FLAGS", ())],
         clipped,
     )
+
+
+_ADDRESS_RE = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
+
+
+def normalize_address(address: str) -> str | None:
+    """A plain ASCII address in lower case, or None if it isn't one.
+
+    ASCII only, so a look-alike character can never match an allowed address.
+    """
+    address = address.strip()
+    if not address.isascii() or not _ADDRESS_RE.fullmatch(address.lower()):
+        return None
+    return address.lower()
+
+
+def check_recipients(msg: EmailMessage, allowed: Collection[str]) -> None:
+    """Raise MailError unless every To, Cc and Bcc address is in ``allowed``.
+
+    Reads the finished headers instead of the tool arguments. Both the parser
+    smtplib uses for the envelope and the header's own must agree.
+    """
+    headers = [msg[key] for key in ("To", "Cc", "Bcc") if msg[key] is not None]
+    found = {addr for _, addr in getaddresses([str(h) for h in headers])}
+    found |= {a.addr_spec for h in headers for a in h.addresses}
+    refused = sorted(a for a in found if normalize_address(a) not in allowed)
+    if refused or not found:
+        raise MailError(
+            "Nothing was sent. The user only allows sending to chosen addresses, not to: "
+            + ", ".join(a or "(invalid address)" for a in refused)
+            + ". Create a draft instead."
+        )
 
 
 def build_message(

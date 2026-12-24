@@ -32,6 +32,7 @@ from .const import (
     CONF_PAIRING,
     CONF_PIN,
     CONF_RESTORE_PREVIOUS,
+    CONF_SEND_EXCEPTIONS,
     CONF_SMTP_PORT,
     CONF_USERS,
     DEFAULT_IMAP_PORT,
@@ -165,6 +166,11 @@ class ProtonMailOptionsFlow(OptionsFlow):
         instructions = await async_get_instructions(self.hass)
         errors: dict[str, str] = {}
         if user_input is not None:
+            addresses = [a for a in user_input.get(CONF_SEND_EXCEPTIONS, []) if a.strip()]
+            exceptions = [mail.normalize_address(a) for a in addresses]
+            if None in exceptions:
+                errors[CONF_SEND_EXCEPTIONS] = "invalid_address"
+        if user_input is not None and not errors:
             try:
                 if user_input.get(CONF_RESTORE_PREVIOUS):
                     await instructions.async_restore_previous()
@@ -187,6 +193,7 @@ class ProtonMailOptionsFlow(OptionsFlow):
                             for name in ALL_TOOLS
                         },
                         CONF_ALLOW_SEND: user_input.get(CONF_ALLOW_SEND, False),
+                        CONF_SEND_EXCEPTIONS: list(dict.fromkeys(exceptions)),
                         CONF_ALLOW_MODIFY: user_input.get(CONF_ALLOW_MODIFY, False),
                     }
                 )
@@ -204,6 +211,11 @@ class ProtonMailOptionsFlow(OptionsFlow):
                 )
             ),
             vol.Optional(CONF_ALLOW_SEND, default=options.get(CONF_ALLOW_SEND, False)): bool,
+            # Suggested, not default: an emptied list must save as empty.
+            vol.Optional(
+                CONF_SEND_EXCEPTIONS,
+                description={"suggested_value": options.get(CONF_SEND_EXCEPTIONS, [])},
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL, multiple=True)),
             vol.Optional(CONF_ALLOW_MODIFY, default=options.get(CONF_ALLOW_MODIFY, False)): bool,
             vol.Optional(
                 CONF_INSTRUCTIONS, description={"suggested_value": instructions.text}
@@ -215,9 +227,12 @@ class ProtonMailOptionsFlow(OptionsFlow):
             schema[vol.Optional(key, default=options.get(key, name in DEFAULT_TOOLS))] = bool
         if instructions.history:
             schema[vol.Optional(CONF_RESTORE_PREVIOUS, default=False)] = bool
+        data_schema = vol.Schema(schema)
+        if user_input is not None:  # After an error, keep what the user typed.
+            data_schema = self.add_suggested_values_to_schema(data_schema, user_input)
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(schema),
+            data_schema=data_schema,
             errors=errors,
             description_placeholders={
                 "max_length": str(MAX_INSTRUCTIONS_LENGTH),

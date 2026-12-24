@@ -10,6 +10,7 @@ CONF_FROM_ADDRESS = "from_address"
 
 # Options
 CONF_ALLOW_SEND = "allow_send"
+CONF_SEND_EXCEPTIONS = "send_exceptions"  # may be mailed while allow_send is off
 CONF_ALLOW_MODIFY = "allow_modify"
 CONF_INSTRUCTIONS = "instructions"
 CONF_ALLOW_AGENT_EDIT = "allow_agent_edit"
