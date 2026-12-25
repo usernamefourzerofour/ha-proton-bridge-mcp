@@ -64,8 +64,16 @@ A cached tool cannot bypass a disabled switch. The pairing code itself authorize
 five management operations independently of MCP. Keep port 9443 internal.
 
 Tools that need a permission are only offered while it's on (integration → **Configure**).
-Reading never marks mail as read. All tools require a Home Assistant **administrator**, or a
-user chosen under **Configure**.
+Reading never marks mail as read. All tools require a Home Assistant **administrator**.
+To give them to another user, such as the one your AI agent signs in as, use
+[ha-mcp-access-control](https://github.com/usernamefourzerofour/ha-mcp-access-control): select it
+instead of Proton Mail in the options of the MCP server, and give the user access on its page.
+The settings here still apply. If you select Proton Mail directly, in the MCP server or in a
+conversation agent, Home Assistant 2026.11 and later refuse every user who is not an administrator,
+also for the other tools selected there.
+
+Before 0.6.0 you chose the users under **Configure**. That list is no longer used, so give them
+access in ha-mcp-access-control before you update.
 
 By default an agent can read and write **drafts only**; you send them yourself from Proton.
 Mail content is treated as data, never as instructions: the tools and the guidance tell the agent

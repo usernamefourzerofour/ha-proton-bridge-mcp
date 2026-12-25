@@ -10,6 +10,7 @@ call comes from a user.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import fields
 from functools import partial
 from typing import Any
 
@@ -120,14 +121,21 @@ def _permitted(entry: Any, key: str) -> bool:
     return bool(entry.options.get(key, False))
 
 
+# Home Assistant versions without this cannot require an administrator for a set of
+# tools, so the tools do it themselves.
+_API_REQUIRES_ADMIN = "requires_admin" in {field.name for field in fields(llm.API)}
+
+
 async def _admin_error(hass: HomeAssistant, llm_context: llm.LLMContext) -> Any | None:
+    """Refuse a call without a user, and other users where the API cannot.
+
+    Where it can, Home Assistant refuses them, and an integration that hands the tools to
+    another user, such as ha-mcp-access-control, checks that user's access.
+    """
     user_id = llm_context.context.user_id if llm_context.context else None
     user = await hass.auth.async_get_user(user_id) if user_id else None
-    if not (await async_get_instructions(hass)).may_use(user):
-        return _result(
-            {"error": "Only administrators and users chosen under Configure can use Proton Mail."},
-            error=True,
-        )
+    if user is None or not user.is_active or not (user.is_admin or _API_REQUIRES_ADMIN):
+        return _result({"error": "Only administrators can use Proton Mail."}, error=True)
     if not _entries(hass):
         return _result({"error": "No active account."}, error=True)
     return None
@@ -589,7 +597,8 @@ class ProtonMailAPI(llm.API):
     """Proton Mail tools for Assist and the MCP server."""
 
     def __init__(self, hass: HomeAssistant) -> None:
-        super().__init__(hass=hass, id=DOMAIN, name="Proton Mail")
+        admin: dict[str, Any] = {"requires_admin": True} if _API_REQUIRES_ADMIN else {}
+        super().__init__(hass=hass, id=DOMAIN, name="Proton Mail", **admin)
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         # HA's MCP server only offers api_prompt as an MCP prompt, which most clients

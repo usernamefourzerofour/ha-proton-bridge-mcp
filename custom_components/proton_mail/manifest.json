@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/usernamefourzerofour/ha-proton-bridge-mcp/issues",
   "requirements": ["imapclient==3.0.1"],
   "single_config_entry": false,
-  "version": "0.5.0"
+  "version": "0.6.0"
 }

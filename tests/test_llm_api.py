@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import llm
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.proton_mail import mail
+from custom_components.proton_mail import llm_api, mail
 from custom_components.proton_mail.agent_instructions import async_get_instructions
 from custom_components.proton_mail.const import CONF_ALLOW_MODIFY, CONF_ALLOW_SEND, DOMAIN
 
@@ -89,7 +91,9 @@ async def test_get_instructions_guidance_and_safety(hass: HomeAssistant, hass_ad
     assert data["instructions"] == "Keep it short and sign as Erik."
 
 
-async def test_non_admin_is_refused(hass: HomeAssistant, hass_read_only_user):
+async def test_non_admin_is_refused(hass: HomeAssistant, hass_read_only_user, monkeypatch):
+    """The tools do it where the API cannot require an administrator."""
+    monkeypatch.setattr(llm_api, "_API_REQUIRES_ADMIN", False)
     await _setup(hass)
     api = await _api(hass, hass_read_only_user.id)
     for name in ("proton_mail_get_instructions", "proton_mail_list_folders"):
@@ -160,7 +164,7 @@ async def test_agent_may_change_instructions_only_when_allowed(
 
 async def test_context_required(hass):
     await _setup(hass)
-    api = await _api(hass, None)
+    api = await llm_api.ProtonMailAPI(hass).async_get_api_instance(_context(None))
     with patch.object(mail, "list_folders") as fetch:
         for name in ("proton_mail_get_instructions", "proton_mail_list_folders"):
             assert "error" in await _call(api, name)
@@ -276,26 +280,30 @@ async def test_diagnostics(hass):
     assert mon.closed and not mon.listeners
 
 
-async def test_chosen_user_is_allowed(hass: HomeAssistant, hass_read_only_user, hass_admin_user):
-    """A user chosen under Configure can use the tools, with the account's permissions."""
-    entry = await _setup(hass)
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
-    field = next(key for key in flow["data_schema"].schema if key == "users")
-    offered = flow["data_schema"].schema[field].config["options"]
-    assert [item["value"] for item in offered] == [hass_read_only_user.id]
-    await hass.config_entries.options.async_configure(
-        flow["flow_id"], {"users": [hass_read_only_user.id], "allow_agent_edit": True}
-    )
-    await hass.async_block_till_done()
+async def test_api_requires_an_administrator(hass: HomeAssistant, hass_read_only_user):
+    """Home Assistant refuses others; an integration that checks the user can pass tools on."""
+    await _setup(hass)
+    if not llm_api._API_REQUIRES_ADMIN:
+        pytest.skip("this Home Assistant cannot require it")
+    for user_id in (hass_read_only_user.id, None):
+        with pytest.raises(Unauthorized):
+            await _api(hass, user_id)
+    api = llm_api.ProtonMailAPI(hass)
+    for user_id, refused in ((hass_read_only_user.id, False), (None, True)):
+        context = llm.LLMContext("test", Context(user_id=user_id), "en", None, None)
+        instance = await api.async_get_api_instance(context)
+        data = await _call(instance, "proton_mail_get_instructions")
+        assert ("error" in data) is refused
+        assert "proton_mail_send_email" not in {t.name for t in instance.tools}
 
-    api = await _api(hass, hass_read_only_user.id)
-    assert "error" not in await _call(api, "proton_mail_set_instructions", text="Be brief.")
-    data = await _call(api, "proton_mail_get_instructions")
-    assert data["instructions"] == "Be brief."
-    assert "proton_mail_send_email" not in {t.name for t in api.tools}
 
-    await (await async_get_instructions(hass)).async_set_users([])
-    assert "error" in await _call(api, "proton_mail_get_instructions")
+async def test_users_chosen_in_an_earlier_version_are_dropped(hass: HomeAssistant):
+    instructions = await async_get_instructions(hass)
+    await instructions._store.async_save({**instructions._state(), "text": "Hi", "users": ["x"]})
+    await instructions.async_load()
+    assert instructions.text == "Hi"
+    await instructions.async_set("Hello")
+    assert "users" not in await instructions._store.async_load()
 
 
 async def test_send_exceptions(hass: HomeAssistant, hass_admin_user):

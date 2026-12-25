@@ -21,9 +21,10 @@
   `move_message`. Never enable these permissions by default. With `allow_send` off,
   `send_exceptions` permits `send_email` to exact addresses. Enforce it on the built
   message's To, Cc and Bcc (`mail.check_recipients`), never on the tool arguments.
-- Require a verified Home Assistant administrator, or a user the owner chose under
-  Configure (`may_use`, no one by default), for every tool through
-  `_admin_error`. Reject calls without a user ID.
+- Register the API with `requires_admin=True`, so Home Assistant refuses everyone but
+  administrators. Only an integration that checks the user itself (ha-mcp-access-control)
+  may hand the tools to others. On versions without that setting `_admin_error` requires
+  an administrator. Always reject calls without a user ID.
 - Check exposure and permissions both when listing tools and when executing
   them. MCP and Assist share 16 exposure switches. The five management tools
   require a private pairing code and affect the entire Bridge instance.
