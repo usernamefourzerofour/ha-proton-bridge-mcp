@@ -72,11 +72,11 @@ verify the new fingerprint in the add-on log before saving it.
 
 1. Select **Include Bridge management** before copying the setup code.
    For manual setup, reveal and copy the full **Pairing code** into the pairing field.
-2. Open **Configure** and enable only the tools you want to expose. The switches
-   apply to both MCP and Assist. Reconnect your MCP client if its tool list
-   does not refresh.
+2. Choose who gets the tools where you give them out, for example in
+   ha-mcp-access-control. Reconnect your MCP client if its tool list does not
+   refresh.
 
-All five management tools are off by default. They can list Bridge accounts,
+A paired account offers all five management tools. They can list Bridge accounts,
 show or hide All Mail, check mailbox synchronization, report the running
 Bridge version and check for updates.
 

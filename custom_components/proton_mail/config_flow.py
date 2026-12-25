@@ -18,9 +18,6 @@ from homeassistant.helpers.selector import (
 from . import control, mail
 from .agent_instructions import MAX_INSTRUCTIONS_LENGTH, async_get_instructions
 from .const import (
-    ALL_TOOLS,
-    CONF_ALLOW_AGENT_EDIT,
-    CONF_ALLOW_MODIFY,
     CONF_ALLOW_SEND,
     CONF_FROM_ADDRESS,
     CONF_IMAP_PORT,
@@ -32,7 +29,6 @@ from .const import (
     CONF_SMTP_PORT,
     DEFAULT_IMAP_PORT,
     DEFAULT_SMTP_PORT,
-    DEFAULT_TOOLS,
     DOMAIN,
 )
 
@@ -155,7 +151,7 @@ class ProtonMailConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ProtonMailOptionsFlow(OptionsFlow):
-    """Permissions for this account and the shared instructions for AI agents."""
+    """Who this account may send to, and the shared instructions for AI agents."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         instructions = await async_get_instructions(self.hass)
@@ -171,24 +167,13 @@ class ProtonMailOptionsFlow(OptionsFlow):
                     await instructions.async_restore_previous()
                 else:
                     await instructions.async_set(user_input.get(CONF_INSTRUCTIONS, ""))
-                if bool(user_input.get(CONF_ALLOW_AGENT_EDIT)) != instructions.allow_agent_edit:
-                    await instructions.async_set_allow_agent_edit(
-                        bool(user_input.get(CONF_ALLOW_AGENT_EDIT))
-                    )
             except ValueError:
                 errors["base"] = "instructions_invalid"
             else:
                 return self.async_create_entry(
                     data={
-                        **{
-                            f"expose_{name}": user_input.get(
-                                f"expose_{name}", name in DEFAULT_TOOLS
-                            )
-                            for name in ALL_TOOLS
-                        },
                         CONF_ALLOW_SEND: user_input.get(CONF_ALLOW_SEND, False),
                         CONF_SEND_EXCEPTIONS: list(dict.fromkeys(exceptions)),
-                        CONF_ALLOW_MODIFY: user_input.get(CONF_ALLOW_MODIFY, False),
                     }
                 )
 
@@ -200,15 +185,10 @@ class ProtonMailOptionsFlow(OptionsFlow):
                 CONF_SEND_EXCEPTIONS,
                 description={"suggested_value": options.get(CONF_SEND_EXCEPTIONS, [])},
             ): TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL, multiple=True)),
-            vol.Optional(CONF_ALLOW_MODIFY, default=options.get(CONF_ALLOW_MODIFY, False)): bool,
             vol.Optional(
                 CONF_INSTRUCTIONS, description={"suggested_value": instructions.text}
             ): TextSelector(TextSelectorConfig(multiline=True)),
-            vol.Optional(CONF_ALLOW_AGENT_EDIT, default=instructions.allow_agent_edit): bool,
         }
-        for name in ALL_TOOLS:
-            key = f"expose_{name}"
-            schema[vol.Optional(key, default=options.get(key, name in DEFAULT_TOOLS))] = bool
         if instructions.history:
             schema[vol.Optional(CONF_RESTORE_PREVIOUS, default=False)] = bool
         data_schema = vol.Schema(schema)

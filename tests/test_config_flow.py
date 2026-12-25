@@ -65,11 +65,10 @@ async def test_options_set_permissions_and_instructions(hass: HomeAssistant) -> 
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"allow_send": True, "instructions": "Sign as Erik.", "allow_agent_edit": False},
+        {"allow_send": True, "instructions": "Sign as Erik."},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options["allow_send"] and not entry.options["allow_modify"]
-    assert entry.options["expose_get_message"] and not entry.options["expose_bridge_version"]
+    assert entry.options == {"allow_send": True, "send_exceptions": []}
     instructions = await async_get_instructions(hass)
     assert instructions.text == "Sign as Erik."
 

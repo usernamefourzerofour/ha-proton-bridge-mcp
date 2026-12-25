@@ -56,35 +56,16 @@
     "step": {
       "init": {
         "title": "Proton Mail for AI agents",
-        "description": "Choose tools for MCP and Assist. Permissions still apply. The five Bridge tools require pairing and affect the entire Bridge. Instructions apply to all accounts (up to {max_length} characters). Last edited by {last_changed_by}.",
+        "description": "Choose who an AI may send mail to from this account. Which tools it gets is set where you give them out, for example in ha-mcp-access-control. Instructions apply to all accounts (up to {max_length} characters). Last edited by {last_changed_by}.",
         "data": {
           "allow_send": "Allow sending mail to anyone",
           "send_exceptions": "Always allow sending to these addresses",
-          "allow_modify": "Allow marking as read and moving mail",
           "instructions": "Standing instructions for AI agents",
-          "allow_agent_edit": "Let AI agents change the instructions",
-          "restore_previous": "Restore the previous instructions",
-          "expose_get_instructions": "Expose tool · Read instructions",
-          "expose_set_instructions": "Expose tool · Edit instructions",
-          "expose_list_folders": "Expose tool · List folders",
-          "expose_list_messages": "Expose tool · List messages",
-          "expose_search_messages": "Expose tool · Search messages",
-          "expose_get_message": "Expose tool · Read message",
-          "expose_create_draft": "Expose tool · Create draft",
-          "expose_create_reply_draft": "Expose tool · Create reply draft",
-          "expose_send_email": "Expose tool · Send mail",
-          "expose_mark_read": "Expose tool · Mark read or unread",
-          "expose_move_message": "Expose tool · Move message",
-          "expose_bridge_accounts": "Expose tool · List all Bridge accounts",
-          "expose_all_mail_visibility": "Expose tool · Show or hide All Mail",
-          "expose_mailbox_state": "Expose tool · Check mailbox state",
-          "expose_bridge_version": "Expose tool · Get Bridge version",
-          "expose_check_updates": "Expose tool · Check for updates"
+          "restore_previous": "Restore the previous instructions"
         },
         "data_description": {
           "allow_send": "Off: agents can only create drafts that you send yourself, except to the addresses below.",
-          "send_exceptions": "Used while sending to anyone is off. Every To, Cc and Bcc address must be on the list. Applies to this account.",
-          "allow_agent_edit": "Off by default. Mails come from other people and could try to steer an agent."
+          "send_exceptions": "Used while sending to anyone is off. Every To, Cc and Bcc address must be on the list. Applies to this account."
         }
       }
     },

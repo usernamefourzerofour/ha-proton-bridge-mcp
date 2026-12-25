@@ -12,7 +12,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.proton_mail import llm_api, mail
 from custom_components.proton_mail.agent_instructions import async_get_instructions
-from custom_components.proton_mail.const import CONF_ALLOW_MODIFY, CONF_ALLOW_SEND, DOMAIN
+from custom_components.proton_mail.const import CONF_ALLOW_SEND, DOMAIN
 
 from .conftest import ENTRY_DATA
 
@@ -55,26 +55,32 @@ async def _call(api: llm.APIInstance, name: str, **args) -> dict:
     return result.data if hasattr(result, "data") else result
 
 
-async def test_default_tools_are_read_and_draft_only(hass: HomeAssistant, hass_admin_user):
+async def test_no_sending_by_default(hass: HomeAssistant, hass_admin_user):
     await _setup(hass)
     api = await _api(hass, hass_admin_user.id)
     names = [t.name for t in api.tools]
     assert names[0] == "proton_mail_get_instructions"
     assert "proton_mail_create_draft" in names
-    for hidden in (
-        "proton_mail_send_email",
-        "proton_mail_mark_read",
-        "proton_mail_move_message",
-        "proton_mail_set_instructions",
-    ):
-        assert hidden not in names
+    # Sending needs a recipient that is allowed, and the Bridge tools need pairing.
+    assert "proton_mail_send_email" not in names
+    assert "proton_mail_bridge_accounts" not in names
     assert "proton_mail_get_instructions" in api.api_prompt
 
 
-async def test_options_add_tools(hass: HomeAssistant, hass_admin_user):
-    await _setup(hass, **{CONF_ALLOW_SEND: True, CONF_ALLOW_MODIFY: True})
-    names = {t.name for t in (await _api(hass, hass_admin_user.id)).tools}
-    assert {"proton_mail_send_email", "proton_mail_mark_read", "proton_mail_move_message"} <= names
+async def test_tools_that_change_something_say_so(hass: HomeAssistant, hass_admin_user):
+    """ha-mcp-access-control and the MCP server's read-only option go by this."""
+    if not llm_api._HAS_ANNOTATIONS:
+        pytest.skip("this Home Assistant has no annotations")
+    await _setup(hass, **{CONF_ALLOW_SEND: True})
+    tools = (await _api(hass, hass_admin_user.id)).tools
+    assert {t.name.removeprefix("proton_mail_") for t in tools if not t.annotations.read_only} == {
+        "set_instructions",
+        "create_draft",
+        "create_reply_draft",
+        "send_email",
+        "mark_read",
+        "move_message",
+    }
 
 
 async def test_get_instructions_guidance_and_safety(hass: HomeAssistant, hass_admin_user):
@@ -148,13 +154,10 @@ async def test_draft_and_send(hass: HomeAssistant, hass_admin_user):
     assert data == {"status": "sent"} and sent.called
 
 
-async def test_agent_may_change_instructions_only_when_allowed(
-    hass: HomeAssistant, hass_admin_user
-):
+async def test_agent_changes_the_instructions(hass: HomeAssistant, hass_admin_user):
     await _setup(hass)
     instructions = await async_get_instructions(hass)
     await instructions.async_set("Version 1")
-    await instructions.async_set_allow_agent_edit(True)
     api = await _api(hass, hass_admin_user.id)
     assert api.tools[1].name == "proton_mail_set_instructions"
     data = await _call(api, "proton_mail_set_instructions", text="Version 2")
@@ -171,18 +174,6 @@ async def test_context_required(hass):
         fetch.assert_not_called()
 
 
-async def test_disabled_on_cached_api(hass, hass_admin_user):
-    entry = await _setup(hass)
-    api = await _api(hass, hass_admin_user.id)
-    hass.config_entries.async_update_entry(
-        entry, options={"expose_list_folders": False, "expose_get_instructions": False}
-    )
-    current = await _api(hass, hass_admin_user.id)
-    for name in ("proton_mail_list_folders", "proton_mail_get_instructions"):
-        assert name not in {t.name for t in current.tools}
-        assert "error" in await _call(api, name)
-
-
 async def test_unloaded(hass, hass_admin_user):
     entry = await _setup(hass)
     api = await _api(hass, hass_admin_user.id)
@@ -193,8 +184,6 @@ async def test_unloaded(hass, hass_admin_user):
 
 async def test_attribution(hass, hass_admin_user):
     await _setup(hass)
-    inst = await async_get_instructions(hass)
-    await inst.async_set_allow_agent_edit(True)
     api = await _api(hass, hass_admin_user.id)
     await _call(api, "proton_mail_set_instructions", text="demo")
     data = await _call(api, "proton_mail_get_instructions")
@@ -221,7 +210,7 @@ async def test_account_permissions(hass, hass_admin_user):
         send.assert_not_called()
 
 
-async def test_control_exposure(hass, hass_admin_user):
+async def test_bridge_tools_need_pairing(hass, hass_admin_user):
     from custom_components.proton_mail import control
     from custom_components.proton_mail.const import BRIDGE_TOOLS
 
@@ -233,12 +222,7 @@ async def test_control_exposure(hass, hass_admin_user):
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    api = await _api(hass, hass_admin_user.id)
     names = {"proton_mail_" + name for name in BRIDGE_TOOLS}
-    assert not names.intersection(t.name for t in api.tools)
-    hass.config_entries.async_update_entry(
-        entry, options={"expose_" + name: True for name in BRIDGE_TOOLS}
-    )
     api = await _api(hass, hass_admin_user.id)
     assert names.issubset({t.name for t in api.tools})
     with patch.object(control, "request", return_value={"ok": True}) as call:

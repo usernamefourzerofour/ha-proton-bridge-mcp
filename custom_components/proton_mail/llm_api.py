@@ -24,10 +24,8 @@ from . import control, mail
 from .agent_instructions import BY_AGENT, MAX_INSTRUCTIONS_LENGTH, async_get_instructions
 from .const import (
     BRIDGE_TOOLS,
-    CONF_ALLOW_MODIFY,
     CONF_ALLOW_SEND,
     CONF_SEND_EXCEPTIONS,
-    DEFAULT_TOOLS,
     DOMAIN,
 )
 from .monitor import monitor_for
@@ -115,12 +113,6 @@ def _send_only_to(entry: Any) -> list[str] | None:
     return list(entry.options.get(CONF_SEND_EXCEPTIONS, []))
 
 
-def _permitted(entry: Any, key: str) -> bool:
-    if key == CONF_ALLOW_SEND:
-        return _send_only_to(entry) != []
-    return bool(entry.options.get(key, False))
-
-
 # Home Assistant versions without this cannot require an administrator for a set of
 # tools, so the tools do it themselves.
 _API_REQUIRES_ADMIN = "requires_admin" in {field.name for field in fields(llm.API)}
@@ -146,13 +138,11 @@ class ToolError(Exception):
 
 
 def _exposed(entry, tool):
+    """Return if the tool can be used for the account. Who may use it is not decided here."""
     name = tool.name.removeprefix("proton_mail_")
-    required = getattr(tool, "requires", None)
-    return (
-        entry.options.get("expose_" + name, name in DEFAULT_TOOLS)
-        and (name not in BRIDGE_TOOLS or bool(entry.runtime_data.pairing))
-        and (not required or _permitted(entry, required))
-    )
+    if name in BRIDGE_TOOLS:
+        return bool(entry.runtime_data.pairing)
+    return name != "send_email" or _send_only_to(entry) != []
 
 
 def _visible(hass, tool):
@@ -163,7 +153,6 @@ class _MailTool(llm.Tool):
     """Shared access control, account choice and error handling."""
 
     integration = DOMAIN
-    requires: str | None = None  # option that must be on for the chosen account
 
     async def async_call(
         self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
@@ -178,8 +167,8 @@ class _MailTool(llm.Tool):
             entry = self._entry(hass, selected)
             if not _exposed(entry, self):
                 raise ToolError(
-                    "Not allowed for this account. Check tool exposure and permissions "
-                    "under Settings > Devices & services > Proton Mail > Configure."
+                    "Not possible for this account. Sending is limited under Settings > Devices "
+                    "& services > Proton Mail > Configure, and the Bridge tools need pairing."
                 )
             monitor = monitor_for(hass, entry)
             async with monitor.limit:
@@ -372,7 +361,6 @@ class SendEmailTool(_MailTool):
     )
     parameters = CreateDraftTool.parameters
     annotations = _annotations(False, True, True)
-    requires = CONF_ALLOW_SEND
 
     def prepare(self, entry):
         return partial(self.run, only_to=_send_only_to(entry))
@@ -398,7 +386,6 @@ class MarkReadTool(_MailTool):
         }
     )
     annotations = _annotations(False, False, False)
-    requires = CONF_ALLOW_MODIFY
 
     def run(self, account, args):
         return mail.mark_read(
@@ -418,7 +405,6 @@ class MoveMessageTool(_MailTool):
         }
     )
     annotations = _annotations(False, True, False)
-    requires = CONF_ALLOW_MODIFY
 
     def run(self, account, args):
         return mail.move_message(
@@ -444,9 +430,7 @@ class GetInstructionsTool(llm.Tool):
     ) -> Any:
         if (denied := await _admin_error(hass, llm_context)) is not None:
             return denied
-        entries = _visible(hass, self)
-        if not entries:
-            return _result({"error": "Tool disabled."}, error=True)
+        entries = _entries(hass)
         instructions = await async_get_instructions(hass)
         return _result(
             {
@@ -455,8 +439,6 @@ class GetInstructionsTool(llm.Tool):
                 "written_by_user": instructions.updated_by == "user",
                 "agent_source": instructions.agent_source,
                 "last_changed_by": instructions.updated_by,
-                "agents_may_change": instructions.allow_agent_edit
-                and bool(_visible(hass, SetInstructionsTool())),
                 "updated": instructions.updated,
                 "accounts": [e.runtime_data.username for e in entries],
                 "account_permissions": [
@@ -464,22 +446,17 @@ class GetInstructionsTool(llm.Tool):
                         "account": e.runtime_data.username,
                         "allow_send": _exposed(e, SendEmailTool()),
                         "send_only_to": _send_only_to(e) if _exposed(e, SendEmailTool()) else None,
-                        "allow_modify": _exposed(e, MoveMessageTool())
-                        or _exposed(e, MarkReadTool()),
                     }
                     for e in entries
                 ],
                 "sending_allowed": any(_exposed(e, SendEmailTool()) for e in entries),
-                "changes_allowed": any(
-                    _exposed(e, MoveMessageTool()) or _exposed(e, MarkReadTool()) for e in entries
-                ),
                 "safety": SAFETY_NOTE,
             }
         )
 
 
 class SetInstructionsTool(llm.Tool):
-    """Replace the instructions; offered only while the user allows it."""
+    """Replace the instructions."""
 
     name = "proton_mail_set_instructions"
     description = (
@@ -501,9 +478,6 @@ class SetInstructionsTool(llm.Tool):
     ) -> Any:
         if (denied := await _admin_error(hass, llm_context)) is not None:
             return denied
-        entries = _visible(hass, self)
-        if not entries:
-            return _result({"error": "Tool disabled."}, error=True)
         instructions = await async_get_instructions(hass)
         previous = instructions.text
         try:
@@ -511,11 +485,6 @@ class SetInstructionsTool(llm.Tool):
                 tool_input.tool_args["text"],
                 by=BY_AGENT,
                 agent_source=getattr(llm_context, "agent_id", None) or llm_context.platform,
-            )
-        except PermissionError:
-            return _result(
-                {"error": "Agent edits are disabled. Enable them under Proton Mail > Configure."},
-                error=True,
             )
         except (ValueError, OSError) as err:
             return _result({"error": str(err)}, error=True)
@@ -603,11 +572,9 @@ class ProtonMailAPI(llm.API):
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         # HA's MCP server only offers api_prompt as an MCP prompt, which most clients
         # never fetch. That's why the guidance is also in proton_mail_get_instructions.
-        instructions = await async_get_instructions(self.hass)
-        tools: list[llm.Tool] = [GetInstructionsTool()]
-        if instructions.allow_agent_edit:
-            tools.append(SetInstructionsTool())
-        tools += [
+        tools: list[llm.Tool] = [
+            GetInstructionsTool(),
+            SetInstructionsTool(),
             ListFoldersTool(),
             ListMessagesTool(),
             SearchMessagesTool(),
@@ -619,16 +586,11 @@ class ProtonMailAPI(llm.API):
         tools.extend(
             [BridgeAccounts(), AllMailVisibility(), MailboxState(), BridgeVersion(), CheckUpdates()]
         )
-        # Drops every tool whose exposure switch or permission is off.
+        # Drops the ones that no account can use: sending to nobody, or Bridge without pairing.
         tools = [tool for tool in tools if _visible(self.hass, tool)]
-        prompt = API_PROMPT
-        if not _visible(self.hass, GetInstructionsTool()):
-            prompt = prompt.replace(
-                "Call proton_mail_get_instructions first: it holds the user's "
-                "standing instructions. ",
-                "",
-            )
-        return llm.APIInstance(api=self, api_prompt=prompt, llm_context=llm_context, tools=tools)
+        return llm.APIInstance(
+            api=self, api_prompt=API_PROMPT, llm_context=llm_context, tools=tools
+        )
 
 
 @callback

@@ -28,7 +28,7 @@ verify its fingerprint in the add-on log before reconnecting.
 4. Go to **Settings → Devices & services → Add integration → Proton Mail (Bridge)**.
    Paste the code in **Setup code** and submit. For an existing account, use **Reconfigure**.
 5. In **Model Context Protocol Server**, select the **Proton Mail** API.
-   Enable individual management tools under **Configure** if needed.
+   A paired account also offers five management tools.
 
 Keep the code private. It works once for five minutes and lets Home Assistant
 retrieve the Bridge credentials over pinned HTTPS. Copy a new code for each retry.
@@ -40,7 +40,7 @@ for older add-ons or custom settings.
 | Tool | What | Needs |
 |---|---|---|
 | `proton_mail_get_instructions` | Guidance, permissions, your standing instructions, safety note. Listed first | – |
-| `proton_mail_set_instructions` | Replace the instructions | *Let AI agents change the instructions* |
+| `proton_mail_set_instructions` | Replace the instructions | – |
 | `proton_mail_list_folders` | Folders and labels | – |
 | `proton_mail_list_messages` | Newest messages in a folder | – |
 | `proton_mail_search_messages` | Sender, subject, text, dates, unread | – |
@@ -48,23 +48,25 @@ for older add-ons or custom settings.
 | `proton_mail_create_draft` | New draft in your Proton drafts | – |
 | `proton_mail_create_reply_draft` | Threaded reply draft with quote | – |
 | `proton_mail_send_email` | Send now | *Allow sending mail to anyone*, or an allowed address |
-| `proton_mail_mark_read` / `proton_mail_move_message` | Mark read/unread, move | *Allow marking as read and moving mail* |
-| `proton_mail_bridge_accounts` | All Bridge accounts, connection state and address mode | Pairing + opt-in |
-| `proton_mail_all_mail_visibility` | Read or change All Mail visibility globally | Pairing + opt-in |
-| `proton_mail_mailbox_state` | Start or poll a mailbox comparison, optionally including flags. No message export | Pairing + opt-in |
-| `proton_mail_bridge_version` | Running Bridge version | Pairing + opt-in |
-| `proton_mail_check_updates` | Request a Bridge update check under its current update policy | Pairing + opt-in |
+| `proton_mail_mark_read` / `proton_mail_move_message` | Mark read/unread, move | – |
+| `proton_mail_bridge_accounts` | All Bridge accounts, connection state and address mode | Pairing |
+| `proton_mail_all_mail_visibility` | Read or change All Mail visibility globally | Pairing |
+| `proton_mail_mailbox_state` | Start or poll a mailbox comparison, optionally including flags. No message export | Pairing |
+| `proton_mail_bridge_version` | Running Bridge version | Pairing |
+| `proton_mail_check_updates` | Request a Bridge update check under its current update policy | Pairing |
 
-**Configure** has an exposure switch for every tool in the shared MCP and Assist API.
-All five management switches default to off. Their scope is the whole paired Bridge,
-including accounts outside HA. Mail tools check the chosen account's switches at call
-time. Select an explicit username when several accounts are loaded. Instructions and
-their edit permission are shared. Refresh the MCP client after changing the tool list.
-A cached tool cannot bypass a disabled switch. The pairing code itself authorizes all
-five management operations independently of MCP. Keep port 9443 internal.
+The scope of the five management tools is the whole paired Bridge, including accounts
+outside HA. Select an explicit username when several accounts are loaded. Instructions are
+shared by all accounts. The pairing code itself authorizes all five management operations
+independently of MCP. Keep port 9443 internal.
 
-Tools that need a permission are only offered while it's on (integration → **Configure**).
-Reading never marks mail as read. All tools require a Home Assistant **administrator**.
+Only sending is limited under **Configure**, because it depends on the address and not only on
+the tool. Reading never marks mail as read. Before 0.7.0 there were also switches for each
+tool, for marking and moving mail and for changing the instructions. Those tools are now always
+offered, so **before you update, choose in ha-mcp-access-control which tools your AI gets**.
+A user with *Read only* gets none that change something, and you can tick the tools one by one.
+An administrator who connects an AI directly gets them all.
+All tools require a Home Assistant **administrator**.
 To give them to another user, such as the one your AI agent signs in as, use
 [ha-mcp-access-control](https://github.com/usernamefourzerofour/ha-mcp-access-control): select it
 instead of Proton Mail in the options of the MCP server, and give the user access on its page.
@@ -75,7 +77,7 @@ also for the other tools selected there.
 Before 0.6.0 you chose the users under **Configure**. That list is no longer used, so give them
 access in ha-mcp-access-control before you update.
 
-By default an agent can read and write **drafts only**; you send them yourself from Proton.
+By default an agent can only write **drafts**, not send; you send them yourself from Proton.
 Mail content is treated as data, never as instructions: the tools and the guidance tell the agent
 not to send, move or change anything because a mail asks it to.
 
@@ -99,7 +101,8 @@ two minutes. Removing the last account unregisters the API but keeps instruction
 
 Under **Configure** you write free-text instructions (e.g. "Sign replies with Erik", "Ignore
 newsletters"). Agents read them via `proton_mail_get_instructions`. Every change keeps the
-previous version, which you can restore there. Agents may change them only if you allow it.
+previous version, which you can restore there. Agents can change them with
+`proton_mail_set_instructions` when you ask; choose who gets that tool in ha-mcp-access-control.
 
 ## Development
 
