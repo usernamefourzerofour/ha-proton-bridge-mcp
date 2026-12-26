@@ -1,6 +1,6 @@
 # ---- Stage 1: build the official Proton Mail Bridge from source -----------
 FROM golang:1-trixie AS build
-ARG BRIDGE_VERSION=3.27.2
+ARG BRIDGE_VERSION=3.27.3
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
